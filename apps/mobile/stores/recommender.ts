@@ -11,6 +11,7 @@ export type OpenPortion = {
   handled: number[];
   orderedAt?: number;
   // Portions a newer order overtook, still counted against the backlog limit.
+  // They outlive the portion itself, whose id is then empty.
   overtaken?: { id: string; orderedAt: number }[];
 };
 
@@ -42,6 +43,7 @@ interface RecommenderStore {
   openPortion: (playlistId: string, portionId: string) => void;
   markHandled: (playlistId: string, positions: number[]) => void;
   closePortion: (playlistId: string) => void;
+  forgetOvertaken: (playlistId: string, portionIds: string[]) => void;
   clearConfig: () => void;
   __reset: () => void;
 }
@@ -61,13 +63,13 @@ const without = <T>(record: Record<string, T>, id: string) => {
   return rest;
 };
 
-const MAX_OVERTAKEN = 5;
+const MAX_OVERTAKEN = 30;
 
 function overtakenBy(portionId: string, previous: OpenPortion | undefined) {
   if (!previous) return [];
   const { id, orderedAt = 0, overtaken = [] } = previous;
   return [...overtaken, { id, orderedAt }]
-    .filter((portion) => portion.id !== portionId)
+    .filter((portion) => portion.id && portion.id !== portionId)
     .slice(-MAX_OVERTAKEN);
 }
 
@@ -134,9 +136,35 @@ const useRecommenderBase = create<RecommenderStore>()(
         });
       },
       closePortion: (playlistId) => {
-        set((state) => ({
-          openPortions: without(state.openPortions, playlistId),
-        }));
+        set((state) => {
+          const overtaken = state.openPortions[playlistId]?.overtaken ?? [];
+          return {
+            openPortions:
+              overtaken.length === 0
+                ? without(state.openPortions, playlistId)
+                : {
+                    ...state.openPortions,
+                    [playlistId]: { id: "", handled: [], overtaken },
+                  },
+          };
+        });
+      },
+      forgetOvertaken: (playlistId, portionIds) => {
+        set((state) => {
+          const portion = state.openPortions[playlistId];
+          if (!portion?.overtaken) return state;
+          return {
+            openPortions: {
+              ...state.openPortions,
+              [playlistId]: {
+                ...portion,
+                overtaken: portion.overtaken.filter(
+                  ({ id }) => !portionIds.includes(id),
+                ),
+              },
+            },
+          };
+        });
       },
       clearConfig: () => {
         set({

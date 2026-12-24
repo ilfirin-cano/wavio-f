@@ -97,9 +97,21 @@ async function overtakenBacklog(playlistId: string): Promise<number> {
   const recent = (openPortions[playlistId]?.overtaken ?? []).filter(
     ({ orderedAt }) => Date.now() - orderedAt < BACKLOG_WINDOW_MS,
   );
+  const settled: string[] = [];
   const counts = await Promise.all(
-    recent.map(({ id }) => feed.fetch(id).then(countUnfinished, () => 0)),
+    recent.map(async ({ id }) => {
+      try {
+        const count = countUnfinished(await feed.fetch(id));
+        if (count === 0) settled.push(id);
+        return count;
+      } catch {
+        return 0;
+      }
+    }),
   );
+  if (settled.length > 0) {
+    useRecommenderBase.getState().forgetOvertaken(playlistId, settled);
+  }
   return counts.reduce((sum, count) => sum + count, 0);
 }
 
@@ -303,9 +315,14 @@ export async function topUpQueue(): Promise<void> {
   try {
     let overtaken = false;
     while (stillWanted()) {
-      let portionId: string | null = openPortionId() ?? null;
+      let portionId: string | null = openPortionId() || null;
       if (!portionId || overtaken) {
         if (!trackStarted || tracksAhead() >= TOP_UP_BELOW) return;
+        // An overtaken portion has had this checked already.
+        if (!overtaken && (await overtakenBacklog(playlistId)) >= MAX_BACKLOG) {
+          return;
+        }
+        if (!stillWanted()) return;
         trackStarted = false;
         portionId = await orderPortion(playlistId);
         if (!portionId || !stillWanted()) return;

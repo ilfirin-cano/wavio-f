@@ -368,3 +368,33 @@ test("remembers the portions a newer order overtook", () => {
       .openPortions.wave.overtaken?.map(({ id }) => id),
   ).toEqual(["a"]);
 });
+
+test("a finished portion does not wipe the backlog of the ones before it", async () => {
+  portionsById({
+    p1: states(["not_found"], { done: true }),
+    old1: many(15),
+    old2: many(15),
+    old3: states(["not_found"], { done: true }),
+  });
+  order.mockResolvedValue({ id: "p2", started: true });
+  open({
+    overtaken: ["old1", "old2", "old3"].map((id) => ({
+      id,
+      orderedAt: Date.now(),
+    })),
+  });
+  start(2);
+  await topUpQueue();
+  await topUpQueue();
+  expect(order).not.toHaveBeenCalled();
+  const left = () =>
+    useRecommenderBase
+      .getState()
+      .openPortions.wave.overtaken?.map(({ id }) => id);
+  expect(left()).toEqual(["old1", "old2"]);
+
+  portionsById({ old1: many(14), old2: many(15) });
+  await topUpQueue();
+  expect(order).toHaveBeenCalledTimes(1);
+  expect(left()).toEqual(["old1", "old2"]);
+});
