@@ -135,7 +135,9 @@ test("queues each track once as it gets ready, in the order they arrive", async 
 
 test("does not order again while a portion is on its way", async () => {
   fetchPortion
-    .mockResolvedValueOnce(portion({ 1: null, 2: null, 3: null }))
+    .mockResolvedValueOnce(
+      portion({ 1: null, 2: null, 3: null, 4: null, 5: null, 6: null }),
+    )
     .mockResolvedValue(portion({ 1: "n1", 2: "n2", 3: "n3" }, { done: true }));
   start(4);
   const first = topUpQueue();
@@ -267,44 +269,102 @@ test("reads the playlist again as files land, without the service naming them", 
   expect(settled).toHaveBeenCalled();
 });
 
-test("orders again when what is still in progress can't fill the queue", async () => {
-  fetchPortion.mockImplementation(async (id: string) =>
-    id === "p1"
-      ? states(["not_found", "searching"])
-      : states(["not_found"], { done: true }),
+const portionsById = (byId: Record<string, unknown>) =>
+  fetchPortion.mockImplementation(
+    async (id: string) => byId[id] ?? states(["not_found"], { done: true }),
   );
-  order
-    .mockResolvedValueOnce({ id: "p1", started: true })
-    .mockResolvedValue({ id: "p2", started: true });
-  let sleeps = 0;
-  mockOnSleep = () => {
-    sleeps += 1;
-    if (sleeps === 2) void topUpQueue();
-  };
-  start(2);
+const open = (portion: Record<string, unknown> = {}) =>
+  useRecommenderBase.setState({
+    openPortions: {
+      wave: { id: "p1", handled: [], orderedAt: Date.now(), ...portion },
+    },
+  });
+const many = (count: number, state = "searching") =>
+  states(Array(count).fill(state));
+// Leaves the playlist on the first pause between polls, which ends the wait.
+const leaveOnSleep = () => {
+  mockOnSleep = () => start(2, "ordinary");
+};
+
+test("one track still being looked for does not hold the next order back", async () => {
+  portionsById({ p1: many(1) });
+  order.mockResolvedValue({ id: "p2", started: true });
+  open();
+  start(5);
   await topUpQueue();
-  expect(sleeps).toBe(2);
-  expect(order).toHaveBeenCalledTimes(2);
+  expect(order).toHaveBeenCalledTimes(1);
 });
 
-test("tracks stuck in search hold the next order back only for a while", async () => {
-  const stuck = states(Array(10).fill("searching"));
-  const open = (orderedAt: number) =>
-    useRecommenderBase.setState({
-      openPortions: { wave: { id: "p1", handled: [], orderedAt } },
-    });
+test("downloaded tracks the service can't see on the music server don't count", async () => {
+  portionsById({ p1: many(15, "indexing") });
   order.mockResolvedValue({ id: "p2", started: true });
-  fetchPortion.mockImplementation(async (id: string) =>
-    id === "p1" ? stuck : states([], { done: true }),
-  );
+  open();
+  start(5);
+  await topUpQueue();
+  expect(order).toHaveBeenCalledTimes(1);
+});
+
+test("a portion on the move holds the next order back, a stuck or slow one does not", async () => {
+  portionsById({ p1: many(10) });
+  order.mockResolvedValue({ id: "p2", started: true });
+  leaveOnSleep();
+  open();
   start(2);
-  open(Date.now());
-  mockOnSleep = () => start(2, "ordinary");
   await topUpQueue();
   expect(order).not.toHaveBeenCalled();
 
+  open({ orderedAt: Date.now() - 11 * 60_000 });
   start(2);
-  open(Date.now() - 11 * 60_000);
   await topUpQueue();
   expect(order).toHaveBeenCalledTimes(1);
+
+  const clock = jest.spyOn(Date, "now");
+  let now = 1_000_000_000;
+  clock.mockImplementation(() => now);
+  mockOnSleep = () => {
+    now += 30_000;
+  };
+  open();
+  start(2);
+  await topUpQueue();
+  clock.mockRestore();
+  expect(order).toHaveBeenCalledTimes(2);
+});
+
+test("orders stop piling up once too much is unfinished, but not for good", async () => {
+  portionsById({ p1: many(4), old1: many(13), old2: many(13) });
+  order.mockResolvedValue({ id: "p2", started: true });
+  leaveOnSleep();
+  const minutesAgo = (minutes: number) => Date.now() - minutes * 60_000;
+  open({
+    overtaken: [
+      { id: "old1", orderedAt: minutesAgo(20) },
+      { id: "old2", orderedAt: minutesAgo(10) },
+    ],
+  });
+  start(2);
+  await topUpQueue();
+  expect(order).not.toHaveBeenCalled();
+
+  open({
+    overtaken: [
+      { id: "old1", orderedAt: minutesAgo(61) },
+      { id: "old2", orderedAt: minutesAgo(10) },
+    ],
+  });
+  start(2);
+  await topUpQueue();
+  expect(order).toHaveBeenCalledTimes(1);
+});
+
+test("remembers the portions a newer order overtook", () => {
+  const store = useRecommenderBase.getState();
+  store.openPortion("wave", "a");
+  store.openPortion("wave", "b");
+  store.openPortion("wave", "b");
+  expect(
+    useRecommenderBase
+      .getState()
+      .openPortions.wave.overtaken?.map(({ id }) => id),
+  ).toEqual(["a"]);
 });

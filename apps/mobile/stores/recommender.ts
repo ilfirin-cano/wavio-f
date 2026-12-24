@@ -10,6 +10,8 @@ export type OpenPortion = {
   // Positions of the portion already dealt with, so none is queued twice.
   handled: number[];
   orderedAt?: number;
+  // Portions a newer order overtook, still counted against the backlog limit.
+  overtaken?: { id: string; orderedAt: number }[];
 };
 
 // How the last order is going, for the settings screen. Not persisted.
@@ -59,6 +61,16 @@ const without = <T>(record: Record<string, T>, id: string) => {
   return rest;
 };
 
+const MAX_OVERTAKEN = 5;
+
+function overtakenBy(portionId: string, previous: OpenPortion | undefined) {
+  if (!previous) return [];
+  const { id, orderedAt = 0, overtaken = [] } = previous;
+  return [...overtaken, { id, orderedAt }]
+    .filter((portion) => portion.id !== portionId)
+    .slice(-MAX_OVERTAKEN);
+}
+
 const useRecommenderBase = create<RecommenderStore>()(
   persist(
     (set) => ({
@@ -101,6 +113,7 @@ const useRecommenderBase = create<RecommenderStore>()(
               id: portionId,
               handled: [],
               orderedAt: Date.now(),
+              overtaken: overtakenBy(portionId, state.openPortions[playlistId]),
             },
           },
         }));

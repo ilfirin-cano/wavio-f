@@ -29,16 +29,27 @@ const SLOW_POLL_MS = 15_000;
 // The next track start picks an unfinished portion up again.
 const GIVE_UP_AFTER_MS = 60 * 60_000;
 const MAX_FAILED_POLLS = 20;
-// A few tracks can stay in search for hours. They still reach the playlist once
-// found, so after this long they no longer hold the next order back.
-const STALE_PORTION_MS = 10 * 60_000;
+// A new order doesn't wait for the last few stragglers of the previous one, nor
+// for a portion where nothing moves (searches being retried, a peer that keeps
+// a download waiting), nor for a slow one beyond the last limit. What they
+// still bring reaches the playlist all the same.
+const STRAGGLERS = 5;
+const STUCK_AFTER_MS = 2 * 60_000;
+const SLOW_PORTION_MS = 10 * 60_000;
+// With this many tracks unfinished over all recent portions nothing is ordered:
+// the service isn't keeping up, and more orders would only pile up.
+export const MAX_BACKLOG = 30;
+const BACKLOG_WINDOW_MS = 60 * 60_000;
 
-const PENDING: ReadonlySet<PortionItemState> = new Set([
+// A file that is downloaded needs nothing more from the service.
+const UNFINISHED: ReadonlySet<PortionItemState> = new Set([
   "waiting",
   "searching",
   "downloading",
-  "indexing",
 ]);
+
+const countUnfinished = (portion: Portion) =>
+  portion.items.filter(({ state }) => UNFINISHED.has(state)).length;
 
 // The playlist whose portion is being ordered or waited for right now.
 let working: { scope: string; playlistId: string } | null = null;
@@ -75,23 +86,44 @@ function reportPortion(portion: Portion) {
     downloaded: portion.items.filter(
       ({ state }) => state === "indexing" || state === "ready",
     ).length,
-    pending: portion.items.filter(({ state }) => PENDING.has(state)).length,
+    pending: countUnfinished(portion),
     problem: portion.error ?? portion.navidrome_error ?? portion.slskd_error,
   });
 }
 
-function nextOrderIsDue(playlistId: string, portion: Portion): boolean {
+async function overtakenBacklog(playlistId: string): Promise<number> {
+  const { linkedPlaylists, openPortions } = useRecommenderBase.getState();
+  const feed = RECOMMENDER_FEEDS[linkedPlaylists[playlistId]];
+  const recent = (openPortions[playlistId]?.overtaken ?? []).filter(
+    ({ orderedAt }) => Date.now() - orderedAt < BACKLOG_WINDOW_MS,
+  );
+  const counts = await Promise.all(
+    recent.map(({ id }) => feed.fetch(id).then(countUnfinished, () => 0)),
+  );
+  return counts.reduce((sum, count) => sum + count, 0);
+}
+
+async function nextOrderIsDue(
+  playlistId: string,
+  portion: Portion,
+  unchangedMs: number,
+): Promise<boolean> {
   if (!trackStarted || portion.picking) return false;
-  const ahead = tracksAhead();
-  if (ahead >= TOP_UP_BELOW) return false;
+  if (tracksAhead() >= TOP_UP_BELOW) return false;
   // The search is stopped on the service, and stays so across its restarts.
   // Nothing more will be found for this portion; an order starts it again.
   if (portion.paused) return true;
-  const pending = portion.items.filter(({ state }) => PENDING.has(state));
-  if (ahead + pending.length < TOP_UP_BELOW) return true;
+  const unfinished = countUnfinished(portion);
   const orderedAt =
     useRecommenderBase.getState().openPortions[playlistId]?.orderedAt ?? 0;
-  return Date.now() - orderedAt > STALE_PORTION_MS;
+  if (
+    unfinished > STRAGGLERS &&
+    unchangedMs < STUCK_AFTER_MS &&
+    Date.now() - orderedAt < SLOW_PORTION_MS
+  ) {
+    return false;
+  }
+  return unfinished + (await overtakenBacklog(playlistId)) < MAX_BACKLOG;
 }
 
 // Queues what is ready but not in the playlist on the music server yet. The
@@ -140,7 +172,7 @@ async function queueReadyItems(
   notifyQueueFeedSettled();
 }
 
-type Outcome = "finished" | "suspended";
+type Outcome = "finished" | "overtaken" | "suspended";
 
 async function followPortion(
   playlistId: string,
@@ -152,6 +184,8 @@ async function followPortion(
   let failedPolls = 0;
   let seenFiles = 0;
   let playlistReadAt = 0;
+  let lastProgress = "";
+  let progressAt = Date.now();
   while (stillWanted()) {
     let portion: Portion | null = null;
     try {
@@ -168,6 +202,13 @@ async function followPortion(
     if (!stillWanted()) break;
     if (portion) {
       reportPortion(portion);
+      const progress = portion.items
+        .map(({ state, percent }) => `${state}${percent ?? ""}`)
+        .join();
+      if (progress !== lastProgress) {
+        lastProgress = progress;
+        progressAt = Date.now();
+      }
       // New files show up in the playlist on the music server whether or not
       // the service can tell their ids, so the playlist is what gets read.
       const files = portion.items.filter(({ state }) => hasFile(state)).length;
@@ -190,7 +231,9 @@ async function followPortion(
         (item) => item.state === "ready" && !handled.has(item.position),
       );
       if (portion.done && !leftover) return "finished";
-      if (nextOrderIsDue(playlistId, portion)) return "finished";
+      if (await nextOrderIsDue(playlistId, portion, Date.now() - progressAt)) {
+        return "overtaken";
+      }
       // With the search stopped, only downloads under way still arrive. The
       // next track to start near the end places an order that resumes it.
       const arriving = portion.items.some(
@@ -258,9 +301,10 @@ export async function topUpQueue(): Promise<void> {
     playingLinkedPlaylist() === playlistId;
 
   try {
+    let overtaken = false;
     while (stillWanted()) {
       let portionId: string | null = openPortionId() ?? null;
-      if (!portionId) {
+      if (!portionId || overtaken) {
         if (!trackStarted || tracksAhead() >= TOP_UP_BELOW) return;
         trackStarted = false;
         portionId = await orderPortion(playlistId);
@@ -268,7 +312,8 @@ export async function topUpQueue(): Promise<void> {
       }
       const outcome = await followPortion(playlistId, portionId, stillWanted);
       if (outcome === "suspended" || !stillWanted()) return;
-      useRecommenderBase.getState().closePortion(playlistId);
+      overtaken = outcome === "overtaken";
+      if (!overtaken) useRecommenderBase.getState().closePortion(playlistId);
     }
   } finally {
     if (working === job) {
