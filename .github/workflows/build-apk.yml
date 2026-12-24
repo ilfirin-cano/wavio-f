@@ -1,0 +1,121 @@
+name: Build APK
+
+# Builds the fork's own APK ("Wavio F", com.jmercier.wavio.f), which installs
+# next to the official app. Started by hand from the Actions tab.
+#
+# Repository secrets:
+#   ANDROID_KEYSTORE_BASE64    the PKCS12 keystore, base64-encoded
+#   ANDROID_KEYSTORE_PASSWORD  its password
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        description: Phone architecture (arm64-v8a fits almost every phone)
+        type: choice
+        options: [arm64-v8a, armeabi-v7a, x86_64]
+        default: arm64-v8a
+      publish:
+        description: Also publish the APK as a public prerelease
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      name: ${{ steps.sign.outputs.name }}
+    env:
+      APP_VARIANT: fork
+      # "store" leaves out the updater and push topic of the official releases,
+      # which would offer an APK without the fork's changes.
+      EXPO_PUBLIC_DISTRIBUTION: store
+      EXPO_PUBLIC_ENV: production
+      EXPO_PUBLIC_OPENSUBSONIC_API_VERSION: "1.16.1"
+      EXPO_PUBLIC_CLIENT_NAME: wavio
+      SENTRY_DISABLE_AUTO_UPLOAD: "true"
+      DARK_MODE: media
+      EXPO_NO_TELEMETRY: "1"
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
+      ARCH: ${{ inputs.arch }}
+    steps:
+      - name: Check signing secrets
+        env:
+          HAS_SECRETS: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_SECRETS" != "true" ]; then
+            echo "::error::Add the ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD repository secrets first"
+            exit 1
+          fi
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: bun.lock
+      - run: bun install --frozen-lockfile
+      - name: Generate the Android project
+        working-directory: apps/mobile
+        run: bunx expo prebuild -p android --no-install
+      - name: Build
+        working-directory: apps/mobile/android
+        run: ./gradlew :app:assembleRelease "-PreactNativeArchitectures=$ARCH" --no-daemon --console=plain
+      # Gradle signs with the template's public debug key; apksigner replaces it.
+      # The secrets reach this step only, never the build scripts above.
+      - name: Sign
+        id: sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$keystore"' EXIT
+          base64 -d <<<"$KEYSTORE_BASE64" > "$keystore"
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          version=$(jq -r .expo.version apps/mobile/app.json)
+          name="wavio-f-$version-$GITHUB_RUN_NUMBER-$ARCH"
+          mkdir -p out
+          "$apksigner" sign --ks "$keystore" --ks-type PKCS12 \
+            --ks-pass env:KEYSTORE_PASSWORD --out "out/$name.apk" \
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          rm -f out/*.idsig
+          "$apksigner" verify --print-certs "out/$name.apk"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.sign.outputs.name }}
+          path: out/*.apk
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.name }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.build.outputs.name }}
+        run: |
+          gh release create "$NAME" "$NAME.apk" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --title "$NAME" \
+            --notes "Unofficial build of the fork."
