@@ -81,9 +81,12 @@ function reportPortion(portion: Portion) {
 }
 
 function nextOrderIsDue(playlistId: string, portion: Portion): boolean {
-  if (!trackStarted || portion.picking || portion.paused) return false;
+  if (!trackStarted || portion.picking) return false;
   const ahead = tracksAhead();
   if (ahead >= TOP_UP_BELOW) return false;
+  // The search is stopped on the service, and stays so across its restarts.
+  // Nothing more will be found for this portion; an order starts it again.
+  if (portion.paused) return true;
   const pending = portion.items.filter(({ state }) => PENDING.has(state));
   if (ahead + pending.length < TOP_UP_BELOW) return true;
   const orderedAt =
@@ -188,9 +191,14 @@ async function followPortion(
       );
       if (portion.done && !leftover) return "finished";
       if (nextOrderIsDue(playlistId, portion)) return "finished";
-      // Someone paused the downloads on the service: nothing will come until
-      // they resume, and ordering again would resume them.
-      if (portion.paused && !portion.picking && !leftover) return "suspended";
+      // With the search stopped, only downloads under way still arrive. The
+      // next track to start near the end places an order that resumes it.
+      const arriving = portion.items.some(
+        ({ state }) => state === "downloading" || state === "indexing",
+      );
+      if (portion.paused && !portion.picking && !leftover && !arriving) {
+        return "suspended";
+      }
     }
     const elapsed = Date.now() - startedAt;
     if (elapsed > GIVE_UP_AFTER_MS) return "suspended";

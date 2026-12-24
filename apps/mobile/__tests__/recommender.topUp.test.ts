@@ -177,14 +177,33 @@ test("orders a new portion when the service has forgotten the old one", async ()
   expect(ids()).toEqual(["t0", "t1", "n1"]);
 });
 
-test("stops waiting when downloads are paused, without ordering over it", async () => {
-  fetchPortion.mockResolvedValue(portion({ 1: null }, { paused: true }));
+test("a stopped search ends the wait; the next track start orders again", async () => {
+  fetchPortion.mockImplementation(async (id: string) =>
+    id === "p1"
+      ? states(["searching", "waiting"], { paused: true })
+      : states(["not_found"], { done: true }),
+  );
+  order
+    .mockResolvedValueOnce({ id: "p1", started: true })
+    .mockResolvedValue({ id: "p2", started: true });
   start(2);
-  await topUpQueue();
   await topUpQueue();
   expect(order).toHaveBeenCalledTimes(1);
   expect(feedExpectsTracks()).toBe(false);
   expect(useRecommenderBase.getState().openPortions.wave?.id).toBe("p1");
+  await topUpQueue();
+  expect(order).toHaveBeenCalledTimes(2);
+  expect(fetchPortion).toHaveBeenLastCalledWith("p2");
+});
+
+test("a stopped search is left alone while enough tracks are ahead", async () => {
+  useRecommenderBase.setState({
+    openPortions: { wave: { id: "p1", handled: [], orderedAt: 0 } },
+  });
+  fetchPortion.mockResolvedValue(states(["searching"], { paused: true }));
+  start(9);
+  await topUpQueue();
+  expect(order).not.toHaveBeenCalled();
 });
 
 test("adds nothing to a queue that took over meanwhile", async () => {
