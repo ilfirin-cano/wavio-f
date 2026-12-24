@@ -115,6 +115,10 @@ jest.mock("@/config/i18n", () => ({
 }));
 
 import {
+  notifyQueueFeedSettled,
+  registerQueueFeed,
+} from "@/services/playback/queueFeed";
+import {
   advanceAfterTrackEnd,
   consumeAutomaticAdvance,
 } from "@/services/playback/remoteAdvance";
@@ -790,5 +794,69 @@ describe("endless playback keeps the prefetch window filled (issue #324)", () =>
     await flush();
 
     expect(ids()).toEqual(["a", "x1", "x2", "x3", "x4", "x5"]);
+  });
+});
+
+describe("a queue topped up from outside", () => {
+  const feed = { owns: true, expects: true };
+  const finish = () =>
+    emitStatus({ currentTime: 240, duration: 240, didJustFinish: true });
+
+  beforeEach(() => {
+    feed.owns = true;
+    feed.expects = true;
+    registerQueueFeed({
+      ownsQueue: () => feed.owns,
+      isExpectingTracks: () => feed.expects,
+    });
+  });
+  afterEach(() => {
+    registerQueueFeed({
+      ownsQueue: () => false,
+      isExpectingTracks: () => false,
+    });
+  });
+
+  test("gets no similar tracks", async () => {
+    playTracks([song("f1")], 0);
+    emitStatus({ playing: true, currentTime: 225, duration: 240 });
+    await flush();
+    expect(mockFetchEndlessExtension).not.toHaveBeenCalled();
+  });
+
+  test("plays on once the tracks it ran out waiting for arrive", () => {
+    useAppBase.setState({ endlessPlaybackEnabled: false });
+    playTracks([song("f2")], 0);
+    finish();
+    notifyQueueFeedSettled();
+    expect(useQueue.getState().getCurrent()?.id).toBe("f2");
+    useQueue.getState().enqueueEnd([song("f3")]);
+    player.play.mockClear();
+    notifyQueueFeedSettled();
+    expect(useQueue.getState().getCurrent()?.id).toBe("f3");
+    expect(player.play).toHaveBeenCalled();
+  });
+
+  test("does not start by itself long after it stopped", () => {
+    playTracks([song("f4")], 0);
+    const now = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now);
+    finish();
+    clock.mockReturnValue(now + 11 * 60_000);
+    useQueue.getState().enqueueEnd([song("f5")]);
+    notifyQueueFeedSettled();
+    clock.mockRestore();
+    expect(useQueue.getState().getCurrent()?.id).toBe("f4");
+  });
+
+  test("falls back to similar tracks when nothing is coming", async () => {
+    mockFetchEndlessExtension.mockResolvedValue([song("e9")]);
+    playTracks([song("f6")], 0);
+    finish();
+    feed.owns = false;
+    feed.expects = false;
+    notifyQueueFeedSettled();
+    await flush();
+    expect(useQueue.getState().getCurrent()?.id).toBe("e9");
   });
 });

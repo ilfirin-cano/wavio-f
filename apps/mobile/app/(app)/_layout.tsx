@@ -105,6 +105,7 @@ import usePlaylistTargets from "@/stores/playlistTargets";
 import useQueue from "@/stores/queue";
 import useRecentPlays from "@/stores/recentPlays";
 import useRecentSearches from "@/stores/recentSearches";
+import useRecommender from "@/stores/recommender";
 import { useServerExtensionsBase } from "@/stores/serverExtensions";
 import useSoulSync from "@/stores/soulsync";
 import useTidarr from "@/stores/tidarr";
@@ -228,6 +229,7 @@ export default function AppLayout() {
         useTidarr.getState().__reset();
         useMusicBrainz.getState().__reset();
         useAudioMuse.getState().__reset();
+        useRecommender.getState().__reset();
         useAudiobookshelf.getState().__reset();
         useAudiobookProgressBase.getState().__reset();
         useAudiobookDownloadsBase.getState().__reset();
@@ -325,6 +327,7 @@ export default function AppLayout() {
     useTidarr.persist.rehydrate();
     useMusicBrainz.persist.rehydrate();
     useAudioMuse.persist.rehydrate();
+    useRecommender.persist.rehydrate();
     initAudiobookSync();
     initAudiobookDownloads();
     void refreshJellyfinAudiobookLibraries().catch(() => {});

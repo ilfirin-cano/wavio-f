@@ -29,6 +29,9 @@ import { startLockScreenMirror } from "./services/playback/lockScreenMirror";
 // Moves a stream chosen over a download back to the file when the network or
 // its settings stop allowing it, for the same reason.
 import { startLoadedSourceWatch } from "./services/player";
+// Keeps a queue played from a playlist up to date as its tracks start. Playback
+// goes on with no UI, so it is wired here too.
+import { startQueueAutoUpdate } from "./services/queueAutoUpdate";
 // Decides when the unreachable-server recovery poll may run (foreground,
 // playing, or a car connected) — including on a headless car boot.
 import { startRecoveryPollGate } from "./services/recoveryPollGate";
@@ -69,6 +72,12 @@ try {
   startLoadedSourceWatch();
 } catch (e) {
   console.warn("[player] failed to start the loaded-source watch", e);
+}
+
+try {
+  startQueueAutoUpdate();
+} catch (e) {
+  console.warn("[queue] failed to start auto update", e);
 }
 
 try {

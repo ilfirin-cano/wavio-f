@@ -20,6 +20,7 @@ import useGpodderSync from "@/stores/gpodderSync";
 import useLastFm from "@/stores/lastFm";
 import useListenBrainz from "@/stores/listenBrainz";
 import useMusicBrainz from "@/stores/musicbrainz";
+import useRecommender from "@/stores/recommender";
 import { cn } from "@/utils/tailwind";
 
 function IntegrationRow({
@@ -83,6 +84,7 @@ export default function IntegrationsSection() {
   );
   const lastScanAt = useMusicBrainz((store) => store.lastScanAt);
   const isAudioMuseConnected = useAudioMuse((store) => store.isConnected);
+  const isRecommenderConnected = useRecommender((store) => store.isConnected);
   const isAudiobookshelfConnected = useAudiobookshelf(
     (store) => store.isConnected,
   );
@@ -112,6 +114,14 @@ export default function IntegrationsSection() {
             description={t("app.settings.integrations.audiomuse.description")}
             href="/integrations/audiomuse"
             isConfigured={isAudioMuseConnected}
+          />
+        )}
+        {!indexBacked && (
+          <IntegrationRow
+            title={t("app.settings.integrations.recommender.title")}
+            description={t("app.settings.integrations.recommender.description")}
+            href="/integrations/recommender"
+            isConfigured={isRecommenderConnected}
           />
         )}
         {audiobooksEnabled && (

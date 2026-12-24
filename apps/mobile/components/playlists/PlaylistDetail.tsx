@@ -17,6 +17,7 @@ import Clock from "lucide-react-native/icons/clock";
 import Download from "lucide-react-native/icons/download";
 import EllipsisVertical from "lucide-react-native/icons/ellipsis-vertical";
 import FolderInput from "lucide-react-native/icons/folder-input";
+import InfinityIcon from "lucide-react-native/icons/infinity";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import ListMusic from "lucide-react-native/icons/list-music";
 import ListOrdered from "lucide-react-native/icons/list-ordered";
@@ -112,6 +113,7 @@ import useApp from "@/stores/app";
 import usePlaylists, { type PlaylistSortType } from "@/stores/playlists";
 import useQueue, { type QueueSource } from "@/stores/queue";
 import useRecentPlays from "@/stores/recentPlays";
+import useRecommender from "@/stores/recommender";
 import useTrackSelection from "@/stores/trackSelection";
 import { ARTWORK_THUMB_SIZE, artworkUrl } from "@/utils/artwork";
 import { childToTrack } from "@/utils/childToTrack";
@@ -366,6 +368,30 @@ export default function PlaylistDetail() {
     } finally {
       setIsRefreshingSnapshot(false);
     }
+  };
+
+  const canTopUp = useRecommender((store) => store.isConnected);
+  const isToppedUp = useRecommender((store) => !!store.linkedPlaylists[id]);
+  const linkPlaylist = useRecommender((store) => store.linkPlaylist);
+  const unlinkPlaylist = useRecommender((store) => store.unlinkPlaylist);
+  const handleTopUpPress = () => {
+    bottomSheetModalRef.current?.dismiss();
+    if (isToppedUp) unlinkPlaylist(id);
+    else linkPlaylist(id, "wave");
+    toast.show({
+      placement: "top",
+      duration: TOAST_DURATION.default,
+      render: () => (
+        <Toast action="success">
+          <ToastTitle>{t("app.shared.toastSuccessTitle")}</ToastTitle>
+          <ToastDescription>
+            {isToppedUp
+              ? t("app.playlists.topUpStoppedMessage")
+              : t("app.playlists.topUpStartedMessage")}
+          </ToastDescription>
+        </Toast>
+      ),
+    });
   };
 
   const handleEditRulesPress = () => {
@@ -1142,6 +1168,24 @@ export default function PlaylistDetail() {
                     <Wand2 size={24} color={gray200} />
                     <Text className="ml-4 text-lg text-gray-200">
                       {t("app.playlists.editRules")}
+                    </Text>
+                  </HStack>
+                </FadeOutScaleDown>
+              )}
+              {canTopUp && (
+                <FadeOutScaleDown
+                  testID="playlist-top-up-button"
+                  onPress={handleTopUpPress}
+                >
+                  <HStack className="items-center">
+                    <InfinityIcon
+                      size={24}
+                      color={isToppedUp ? emerald500 : gray200}
+                    />
+                    <Text className="ml-4 text-lg text-gray-200">
+                      {isToppedUp
+                        ? t("app.playlists.stopTopUp")
+                        : t("app.playlists.startTopUp")}
                     </Text>
                   </HStack>
                 </FadeOutScaleDown>

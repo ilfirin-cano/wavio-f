@@ -223,6 +223,10 @@ jest.mock("@/stores/soulsync", () => ({
   __esModule: true,
   default: store({ isConnected: false, serverUrl: "" }),
 }));
+jest.mock("@/stores/recommender", () => ({
+  __esModule: true,
+  default: store({ isConnected: false, serverUrl: "", linkedPlaylists: {} }),
+}));
 jest.mock("@/stores/tidarr", () => ({
   __esModule: true,
   default: store({ isConnected: false, serverUrl: "", quality: null }),

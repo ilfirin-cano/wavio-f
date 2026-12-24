@@ -22,6 +22,7 @@ import useQueue, { type QueueTrack } from "@/stores/queue";
 import useRadioStations from "@/stores/radioStations";
 import useRecentPlays, { type RecentPlay } from "@/stores/recentPlays";
 import useRecentSearches from "@/stores/recentSearches";
+import { useRecommenderBase } from "@/stores/recommender";
 import { artworkUrl } from "@/utils/artwork";
 import { canonicalIdMap } from "@/utils/navidromeCanonicalId";
 import { isLibraryTrack } from "@/utils/trackSource";
@@ -228,6 +229,10 @@ function collectIds(): Set<string> {
     add(smartId);
     add(snapshotId);
   }
+
+  const recommender = useRecommenderBase.getState();
+  for (const key of Object.keys(recommender.linkedPlaylists)) add(key);
+  for (const key of Object.keys(recommender.openPortions)) add(key);
 
   for (const entry of useRecentPlays.getState().recentPlays) {
     if (isRemappableRecentPlay(entry)) add(entry.id);
@@ -538,6 +543,12 @@ function applyRemap(remap: Remap): void {
         ([smartId, snapshotId]) => [remap(smartId), remap(snapshotId)],
       ),
     ),
+  });
+
+  const recommender = useRecommenderBase.getState();
+  useRecommenderBase.setState({
+    linkedPlaylists: remapKeys(recommender.linkedPlaylists, remap),
+    openPortions: remapKeys(recommender.openPortions, remap),
   });
 
   useRecentPlays.setState({
