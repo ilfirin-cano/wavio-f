@@ -64,6 +64,7 @@ The `development`, `preview` and `production` builds install **side by side** on
 | --- | --- | --- | --- |
 | `development` | `com.jmercier.wavio.dev` | Wavio Dev | `wavio-dev`, `wavio` |
 | `preview` | `com.jmercier.wavio.preview` | Wavio Preview | `wavio-preview`, `wavio` |
+| `fork` | `com.jmercier.wavio.f` | Wavio F | `wavio-f`, `wavio` |
 | unset / `production` | `com.jmercier.wavio` | Wavio | `wavio` |
 
 `wavio` stays registered on every variant because widget and launcher-shortcut deep links hardcode `wavio://`; they resolve unambiguously anyway since both target the app explicitly (`setPackage` / `targetPackage`), and Expo Router derives the path from the URL rather than from a prefix list.

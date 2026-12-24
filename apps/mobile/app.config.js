@@ -20,6 +20,23 @@ const VARIANTS = {
     name: "Wavio Preview",
     scheme: "wavio-preview",
   },
+  fork: {
+    suffix: ".f",
+    name: "Wavio F",
+    scheme: "wavio-f",
+  },
+};
+
+// Set by .github/workflows/build-apk.yml. Android refuses to install an APK over
+// one with a higher versionCode, so CI passes an ever-growing run number.
+const versionCodeOverride = () => {
+  const raw = process.env.ANDROID_VERSION_CODE;
+  if (!raw) return {};
+  const versionCode = Number(raw);
+  if (!Number.isInteger(versionCode) || versionCode < 1) {
+    throw new Error(`ANDROID_VERSION_CODE is not a positive integer: ${raw}`);
+  }
+  return { versionCode };
 };
 
 // Release notifications (modules/release-push) only exist on the GitHub build:
@@ -77,6 +94,7 @@ module.exports = ({ config: staticConfig }) => {
     android: {
       ...config.android,
       package: `${config.android.package}${variant.suffix}`,
+      ...versionCodeOverride(),
     },
     ios: {
       ...config.ios,
