@@ -52,6 +52,7 @@ import useMusicBrainz from "@/stores/musicbrainz";
 import { useMusicFoldersBase } from "@/stores/musicFolders";
 import useOffline from "@/stores/offline";
 import { usePodcastsBase } from "@/stores/podcasts";
+import useRecommender from "@/stores/recommender";
 import { useServerExtensionsBase } from "@/stores/serverExtensions";
 import { serverTypeSchema, useServersBase } from "@/stores/servers";
 import useSoulSync from "@/stores/soulsync";
@@ -364,6 +365,7 @@ function integrationsSection(): ReportSection {
   const lastFm = useLastFm.getState();
   const listenBrainz = useListenBrainz.getState();
   const audioMuse = useAudioMuse.getState();
+  const recommender = useRecommender.getState();
   const abs = useAudiobookshelf.getState();
   const tidarr = useTidarr.getState();
   const musicBrainz = useMusicBrainz.getState();
@@ -392,6 +394,11 @@ function integrationsSection(): ReportSection {
       ["listenbrainz queued listens", listenBrainz.queue.length],
       ["audiomuse connected", audioMuse.isConnected],
       ["audiomuse version", audioMuse.serverVersion],
+      ["recommendation service connected", recommender.isConnected],
+      [
+        "recommendation service playlists",
+        Object.keys(recommender.linkedPlaylists).length,
+      ],
       ["audiobookshelf connected", abs.isConnected],
       ["audiobookshelf version", abs.serverVersion],
       [
@@ -433,6 +440,7 @@ function identifyingStrings(): string[] {
     useSoulSync.getState().serverUrl,
     useTidarr.getState().serverUrl,
     useAudioMuse.getState().serverUrl,
+    useRecommender.getState().serverUrl,
     useAudiobookshelf.getState().serverUrl,
     useListenBrainz.getState().baseUrl,
   ];

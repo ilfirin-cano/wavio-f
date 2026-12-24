@@ -1,0 +1,93 @@
+import axios, { type AxiosRequestConfig } from "axios";
+import { reportError } from "@/services/errorReporting";
+import type {
+  Portion,
+  PortionOrdered,
+  RecommenderConfig,
+  RecommenderStatus,
+  WaveOrder,
+} from "@/services/recommender/types";
+import { useRecommenderBase } from "@/stores/recommender";
+
+export class RecommenderNotConfiguredError extends Error {
+  constructor() {
+    super("The recommendation service is not configured");
+    this.name = "RecommenderNotConfiguredError";
+  }
+}
+
+export class NotARecommenderError extends Error {
+  constructor() {
+    super("Response does not look like the recommendation service");
+    this.name = "NotARecommenderError";
+  }
+}
+
+const recommenderApiInstance = axios.create({
+  baseURL: "",
+  headers: { "Content-Type": "application/json" },
+  timeout: 15000,
+});
+
+type RequestOptions = Pick<AxiosRequestConfig, "method" | "data"> & {
+  config?: RecommenderConfig;
+  // Reported instead of the path, so ids in it don't split one issue into many.
+  endpoint?: string;
+  notFoundIsExpected?: boolean;
+};
+
+async function recommenderRequest<T>(
+  path: string,
+  {
+    config,
+    endpoint = path,
+    notFoundIsExpected,
+    ...axiosConfig
+  }: RequestOptions = {},
+): Promise<T> {
+  const { serverUrl, apiKey } = config ?? useRecommenderBase.getState();
+  if (!serverUrl) throw new RecommenderNotConfiguredError();
+  try {
+    const response = await recommenderApiInstance.request<T>({
+      ...axiosConfig,
+      url: path,
+      baseURL: `${serverUrl.replace(/\/+$/, "")}/api/v1`,
+      headers: { "X-API-Key": apiKey },
+    });
+    return response.data;
+  } catch (error) {
+    reportError(error, {
+      area: "api",
+      api: "recommender",
+      endpoint,
+      notFoundIsExpected,
+      // The key is typed in by the user and can be replaced on the service at
+      // any time, so a rejection is theirs to fix.
+      unauthorizedIsExpected: true,
+    });
+    throw error;
+  }
+}
+
+export async function testConnection(
+  config: RecommenderConfig,
+): Promise<RecommenderStatus> {
+  const status = await recommenderRequest<RecommenderStatus>("/status", {
+    config,
+  });
+  // Any web page answers 200 to a wrong address.
+  if (status?.ok !== true) throw new NotARecommenderError();
+  return status;
+}
+
+export const fetchStatus = () =>
+  recommenderRequest<RecommenderStatus>("/status");
+
+export const orderWave = (order: WaveOrder) =>
+  recommenderRequest<PortionOrdered>("/wave", { method: "POST", data: order });
+
+export const fetchWave = (portionId: string) =>
+  recommenderRequest<Portion>(`/wave/${encodeURIComponent(portionId)}`, {
+    endpoint: "/wave/:id",
+    notFoundIsExpected: true,
+  });

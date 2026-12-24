@@ -45,6 +45,7 @@ import { useAudioMuseBase } from "@/stores/audioMuse";
 import useBookmarksBase from "@/stores/bookmarks";
 import { useLidarrBase } from "@/stores/lidarr";
 import useLrclibPicksBase from "@/stores/lrclibPicks";
+import { useRecommenderBase } from "@/stores/recommender";
 import { useSoulSyncBase } from "@/stores/soulsync";
 import { useTidarrBase } from "@/stores/tidarr";
 import { useTrackCacheBase } from "@/stores/trackCache";
@@ -59,6 +60,7 @@ const switchScope = (to: string) => {
     useBookmarksBase.getState().__reset();
     useLrclibPicksBase.getState().__reset();
     useAudioMuseBase.getState().__reset();
+    useRecommenderBase.getState().__reset();
     useTrackCacheBase.getState().__reset();
   });
   useLidarrBase.persist.rehydrate();
@@ -67,6 +69,7 @@ const switchScope = (to: string) => {
   useBookmarksBase.persist.rehydrate();
   useLrclibPicksBase.persist.rehydrate();
   useAudioMuseBase.persist.rehydrate();
+  useRecommenderBase.persist.rehydrate();
   useTrackCacheBase.persist.rehydrate();
 };
 

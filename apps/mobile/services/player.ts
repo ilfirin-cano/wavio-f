@@ -107,6 +107,11 @@ import useLoadedSource, {
   setLoadedSource,
 } from "@/services/playback/loadedSource";
 import {
+  feedExpectsTracks,
+  feedOwnsQueue,
+  onQueueFeedSettled,
+} from "@/services/playback/queueFeed";
+import {
   onRemoteQueueTail,
   onRemoteTrackEnd,
   type QueueTailContinuation,
@@ -250,6 +255,10 @@ let endlessTried: {
   failed: boolean;
 } | null = null;
 let trackRadioSeedId: string | null = null;
+// Set while `endlessResume` waits for the queue feed rather than for similar
+// tracks. Music starting by itself long after it stopped would only startle.
+let feedWaitSince: number | null = null;
+const FEED_WAIT_LIMIT_MS = 10 * 60_000;
 let endlessResume:
   | (QueueTailContinuation & {
       trackId: string;
@@ -1599,6 +1608,7 @@ function maybePrefetchEndless(position: number, duration: number) {
   if (!useAppBase.getState().endlessPlaybackEnabled || endlessFetchInFlight) {
     return;
   }
+  if (feedOwnsQueue()) return;
   const { queue } = useQueue.getState();
   const current = useQueue.getState().getCurrent();
   const seed = queue[queue.length - 1];
@@ -1620,6 +1630,16 @@ function continueEndlessAtTail(continuation: QueueTailContinuation): boolean {
   if (!atEndlessQueueTail()) return false;
   const { currentIndex } = useQueue.getState();
   const seed = useQueue.getState().getCurrent();
+  if (seed && currentIndex != null && feedExpectsTracks()) {
+    endlessResume = {
+      ...continuation,
+      trackId: seed.id,
+      index: currentIndex,
+      target: activeRemoteTarget(),
+    };
+    feedWaitSince = Date.now();
+    return true;
+  }
   if (
     !seed ||
     currentIndex == null ||
@@ -1629,6 +1649,7 @@ function continueEndlessAtTail(continuation: QueueTailContinuation): boolean {
     return false;
   }
   if (triedEndlessSeed(seed) && !endlessFetchInFlight) return false;
+  feedWaitSince = null;
   endlessResume = {
     ...continuation,
     trackId: seed.id,
@@ -1640,6 +1661,18 @@ function continueEndlessAtTail(continuation: QueueTailContinuation): boolean {
 }
 
 onRemoteQueueTail(continueEndlessAtTail);
+
+onQueueFeedSettled(() => {
+  if (endlessResume == null || feedWaitSince == null) return;
+  const waited = Date.now() - feedWaitSince;
+  if (atEndlessQueueTail() && feedExpectsTracks()) return;
+  feedWaitSince = null;
+  const resume = takeEndlessResume();
+  if (!resume) return;
+  if (waited > FEED_WAIT_LIMIT_MS) resume.stop();
+  else if (!atEndlessQueueTail()) advanceEndlessResume(resume);
+  else if (!continueEndlessAtTail(resume)) resume.stop();
+});
 
 // A streamed source failed. Tell a genuine bad stream from a transient
 // connectivity drop: if the device is offline the loss is environmental;

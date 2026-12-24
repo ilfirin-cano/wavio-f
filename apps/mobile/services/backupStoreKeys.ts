@@ -41,6 +41,7 @@ export const BACKUP_SECRET_FIELDS: Readonly<Record<string, readonly string[]>> =
     soulsyncStore: ["apiKey", "isConnected"],
     tidarrStore: ["apiKey", "isConnected"],
     audioMuseStore: ["apiToken", "isConnected", "fingerprintSecret"],
+    recommenderStore: ["apiKey", "isConnected"],
     audiobookshelfStore: ["accessToken", "refreshToken", "isConnected"],
     gpodderSyncStore: ["password", "isConnected"],
   };
@@ -76,6 +77,7 @@ export const SCOPED_STORE_NAMES = [
   "tidarrStore",
   "musicBrainzStore",
   "audioMuseStore",
+  "recommenderStore",
   "audiobookshelfStore",
   "audiobookProgressStore",
   "audiobookDownloadsStore",

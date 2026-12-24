@@ -1,6 +1,7 @@
 import useOffline from "@/stores/offline";
 import usePlaylists from "@/stores/playlists";
 import useRecentPlays from "@/stores/recentPlays";
+import { useRecommenderBase } from "@/stores/recommender";
 
 /**
  * Drop the local traces of a playlist that no longer exists on the server: its
@@ -48,4 +49,5 @@ export function forgetDeletedPlaylist(
   }
   usePlaylists.getState().clearPlaylistPreferences(id);
   useRecentPlays.getState().removeRecentPlay(id);
+  useRecommenderBase.getState().unlinkPlaylist(id);
 }
