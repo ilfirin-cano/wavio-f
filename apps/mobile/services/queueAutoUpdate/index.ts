@@ -7,7 +7,7 @@ import {
   clearBackgroundTimer,
   setBackgroundTimeout,
 } from "@/services/backgroundTimer";
-import { refreshSmartPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
+import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
 import { topUpQueue } from "@/services/recommender/topUp";
 import useQueue from "@/stores/queue";
 import { logError } from "@/utils/log";
@@ -43,7 +43,7 @@ export function startQueueAutoUpdate(): () => void {
     handledKey = startedTrackKey();
     running = true;
     try {
-      await refreshSmartPlaylistQueue();
+      await refreshPlaylistQueue();
     } catch (error) {
       logError("[queue] auto update failed:", error);
     } finally {

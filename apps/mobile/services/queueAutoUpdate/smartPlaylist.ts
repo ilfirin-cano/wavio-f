@@ -17,6 +17,7 @@ import useQueue, {
   type QueueSource,
   type QueueTrack,
 } from "@/stores/queue";
+import { useRecommenderBase } from "@/stores/recommender";
 import { childToTrack } from "@/utils/childToTrack";
 import { logError } from "@/utils/log";
 import { playlistEditing } from "@/utils/playlistEditing";
@@ -96,32 +97,36 @@ function inPlaylistOrder(id: string, entries: Child[]): Child[] {
   );
 }
 
-// Brings what is still to play in line with the smart playlist the queue came
-// from. The current track, the history, everything queued by hand and the
+// Brings what is still to play in line with the playlist the queue came from,
+// when that playlist changes by itself: a smart one, or one the recommendation
+// service tops up. Tells whether the queue changed. The current track, the history, everything queued by hand and the
 // tracks the app picked stay.
-export async function refreshSmartPlaylistQueue(): Promise<void> {
+export async function refreshPlaylistQueue(): Promise<boolean> {
   const { source, shuffle } = useQueue.getState();
   if (source?.type !== "playlist" || !source.id) {
     session = null;
-    return;
+    return false;
   }
   const active = sessionFor(source, shuffle);
   for (const track of useQueue.getState().queue) active.known.add(track.id);
-  if (active.smart === false || !getIsEffectivelyOnline()) return;
-
   const playlistId = source.id;
+  const { isConnected, linkedPlaylists } = useRecommenderBase.getState();
+  const toppedUp = isConnected && playlistId in linkedPlaylists;
+  if (!toppedUp && active.smart === false) return false;
+  if (!getIsEffectivelyOnline()) return false;
+
   let playlist: PlaylistWithSongs | undefined;
   try {
     const response = await getPlaylist(playlistId);
     playlist = response?.playlist;
-    if (!playlist) return;
-    active.smart ??= await isSmart(playlist);
-    if (!active.smart || session !== active) return;
-    if (active.scope !== currentAuthScope()) return;
+    if (!playlist) return false;
+    if (!toppedUp) active.smart ??= await isSmart(playlist);
+    if (!toppedUp && !active.smart) return false;
+    if (session !== active || active.scope !== currentAuthScope()) return false;
     queryClient.setQueryData(["playlist", playlistId], response);
   } catch (error) {
-    logError("[queue] smart playlist refresh failed:", error);
-    return;
+    logError("[queue] playlist refresh failed:", error);
+    return false;
   }
 
   const state = useQueue.getState();
@@ -131,7 +136,7 @@ export async function refreshSmartPlaylistQueue(): Promise<void> {
     state.shuffle !== shuffle ||
     currentIndex == null
   ) {
-    return;
+    return false;
   }
   for (const track of queue) active.known.add(track.id);
 
@@ -164,7 +169,7 @@ export async function refreshSmartPlaylistQueue(): Promise<void> {
   for (const id of upcomingIds) if (!staying.has(id)) active.known.delete(id);
   for (const id of nextIds) active.known.add(id);
 
-  if (sameIds(nextIds, upcomingIds)) return;
+  if (sameIds(nextIds, upcomingIds)) return false;
   const byId = new Map(upcoming.map((track) => [track.id, track]));
   const nextTracks: QueueTrack[] = [];
   for (const id of nextIds) {
@@ -177,4 +182,5 @@ export async function refreshSmartPlaylistQueue(): Promise<void> {
     [...queue.slice(0, tailStart), ...nextTracks, ...picked],
     currentIndex,
   );
+  return true;
 }

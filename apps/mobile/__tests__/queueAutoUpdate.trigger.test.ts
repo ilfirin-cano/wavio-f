@@ -24,7 +24,7 @@ jest.mock("@/hooks/player/playbackSnapshot", () => ({
 }));
 const mockCalls: string[] = [];
 jest.mock("@/services/queueAutoUpdate/smartPlaylist", () => ({
-  refreshSmartPlaylistQueue: async () => {
+  refreshPlaylistQueue: async () => {
     mockCalls.push("refresh");
   },
 }));

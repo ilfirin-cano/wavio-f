@@ -9,6 +9,15 @@ export type OpenPortion = {
   id: string;
   // Positions of the portion already dealt with, so none is queued twice.
   handled: number[];
+  orderedAt?: number;
+};
+
+// How the last order is going, for the settings screen. Not persisted.
+export type PortionReport = {
+  picked: number;
+  downloaded: number;
+  pending: number;
+  problem: string | null;
 };
 
 // Connection to the self-hosted recommendation service, per (server, user): it
@@ -22,6 +31,8 @@ interface RecommenderStore {
   // Playlist id → the portion ordered for it and not finished yet. Persisted,
   // so tracks that got ready while the app was closed are still picked up.
   openPortions: Record<string, OpenPortion>;
+  report: PortionReport | null;
+  setReport: (report: PortionReport | null) => void;
   setConfig: (config: { serverUrl: string; apiKey: string }) => void;
   setConnected: (connected: boolean) => void;
   linkPlaylist: (playlistId: string, feed: RecommenderFeed) => void;
@@ -39,6 +50,7 @@ const initialState = {
   isConnected: false,
   linkedPlaylists: {} as Record<string, RecommenderFeed>,
   openPortions: {} as Record<string, OpenPortion>,
+  report: null as PortionReport | null,
 };
 
 const without = <T>(record: Record<string, T>, id: string) => {
@@ -56,6 +68,9 @@ const useRecommenderBase = create<RecommenderStore>()(
         set(() => ({ ...initialState }));
       },
 
+      setReport: (report) => {
+        set({ report });
+      },
       // Portion ids belong to one service, so another address drops them.
       setConfig: ({ serverUrl, apiKey }) => {
         set((state) => ({
@@ -82,7 +97,11 @@ const useRecommenderBase = create<RecommenderStore>()(
         set((state) => ({
           openPortions: {
             ...state.openPortions,
-            [playlistId]: { id: portionId, handled: [] },
+            [playlistId]: {
+              id: portionId,
+              handled: [],
+              orderedAt: Date.now(),
+            },
           },
         }));
       },
@@ -112,6 +131,7 @@ const useRecommenderBase = create<RecommenderStore>()(
           apiKey: "",
           isConnected: false,
           openPortions: {},
+          report: null,
         });
       },
     }),

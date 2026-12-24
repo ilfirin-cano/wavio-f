@@ -34,9 +34,10 @@ jest.mock("@/utils/childToTrack", () => ({
 }));
 
 import { queryClient } from "@/config/queryClient";
-import { refreshSmartPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
+import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
 import { useHiddenTracksBase } from "@/stores/hiddenTracks";
 import useQueue, { type QueueTrack } from "@/stores/queue";
+import { useRecommenderBase } from "@/stores/recommender";
 
 const track = (id: string, extra: Partial<QueueTrack> = {}) =>
   ({ id, url: id, ...extra }) as QueueTrack;
@@ -60,6 +61,7 @@ const start = (songs: string[], index = 0, shuffle = false) =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  useRecommenderBase.getState().__reset();
   mockOnline = true;
   mockGetSmartPlaylist.mockResolvedValue({ id: "p" });
   useQueue.getState().clearQueue();
@@ -71,7 +73,7 @@ test("replaces what is upcoming and keeps history, current and hand-queued", asy
   start(["a", "b", "c", "d"], 1);
   useQueue.getState().addToQueue(track("mine"));
   serve(["new", "d", "a"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "b", "mine", "new", "d"]);
   expect(useQueue.getState().getCurrent()?.id).toBe("b");
   expect(queryClient.setQueryData).toHaveBeenCalledWith(
@@ -83,10 +85,10 @@ test("replaces what is upcoming and keeps history, current and hand-queued", asy
 test("does not bring back a track removed from the queue by hand", async () => {
   start(["a", "b", "c", "d"]);
   serve(["a", "b", "c", "d"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   useQueue.getState().removeByIds(["c"]);
   serve(["a", "b", "c", "d", "e"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "b", "d", "e"]);
 });
 
@@ -94,30 +96,30 @@ test("does not bring back played tracks the queue already dropped", async () => 
   useQueue.setState({ removePlayed: true });
   start(["a", "b", "c"]);
   serve(["a", "b", "c"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   useQueue.getState().next();
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["b", "c"]);
 });
 
 test("takes back a track that left the playlist and returned", async () => {
   start(["a", "b", "c"]);
   serve(["a", "c"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "c"]);
   serve(["a", "b", "c"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "b", "c"]);
 });
 
 test("keeps a hand-made order", async () => {
   start(["a", "b", "c", "d"]);
   serve(["a", "b", "c", "d"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   useQueue.getState().move(3, 1);
   serve(["new", "a", "b", "c", "d"]);
-  await refreshSmartPlaylistQueue();
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "d", "b", "c", "new"]);
 });
 
@@ -125,7 +127,7 @@ test("keeps the shuffled order", async () => {
   start(["a", "b", "c", "d", "e"], 0, true);
   const before = ids();
   serve(["a", "b", "c", "d", "e", "new"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids().filter((id) => id !== "new")).toEqual(before);
   expect(ids()).toContain("new");
 });
@@ -135,7 +137,7 @@ test("leaves out hidden tracks and keeps the ones the app picked", async () => {
   useQueue.getState().enqueueEnd(track("auto", { autoQueued: true }));
   useHiddenTracksBase.getState().hideTrack("h", {});
   serve(["a", "b", "h", "n"]);
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "b", "n", "auto"]);
 });
 
@@ -143,15 +145,15 @@ test("does not touch the queue array when nothing changed", async () => {
   start(["a", "b", "c"]);
   serve(["a", "b", "c"]);
   const before = useQueue.getState().queue;
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(useQueue.getState().queue).toBe(before);
 });
 
 test("leaves an ordinary playlist alone and asks about it once", async () => {
   start(["a", "b", "c"]);
   serve(["x"], {});
-  await refreshSmartPlaylistQueue();
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "b", "c"]);
   expect(mockGetPlaylist).toHaveBeenCalledTimes(1);
 });
@@ -160,25 +162,39 @@ test("recognises a smart playlist by its rules on older servers", async () => {
   start(["a", "b"]);
   serve(["a", "n"], {});
   mockGetSmartPlaylist.mockResolvedValue({ id: "p", rules: { all: [] } });
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "n"]);
 });
 
 test("changes nothing offline, on an error, or when another list took over", async () => {
   start(["a", "b"]);
   mockOnline = false;
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(mockGetPlaylist).not.toHaveBeenCalled();
   mockOnline = true;
   const error = jest.spyOn(console, "error").mockImplementation(() => {});
   mockGetPlaylist.mockRejectedValueOnce(new Error("boom"));
-  await refreshSmartPlaylistQueue();
+  await refreshPlaylistQueue();
   expect(ids()).toEqual(["a", "b"]);
   error.mockRestore();
 
   serve(["z"]);
-  const refresh = refreshSmartPlaylistQueue();
+  const refresh = refreshPlaylistQueue();
   useQueue.getState().playNow([track("q")], 0, null);
   await refresh;
   expect(ids()).toEqual(["q"]);
+});
+
+test("follows an ordinary playlist the service tops up, at every start", async () => {
+  start(["a", "b", "c"], 2);
+  useRecommenderBase.setState({
+    isConnected: true,
+    linkedPlaylists: { p: "wave" },
+  });
+  serve(["a", "b", "c"], {});
+  await expect(refreshPlaylistQueue()).resolves.toBe(false);
+  serve(["a", "b", "c", "n1", "n2"], {});
+  await expect(refreshPlaylistQueue()).resolves.toBe(true);
+  expect(ids()).toEqual(["a", "b", "c", "n1", "n2"]);
+  expect(queryClient.setQueryData).toHaveBeenCalledTimes(2);
 });

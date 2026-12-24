@@ -1457,6 +1457,7 @@
 						"pausedNotice": "Downloads are paused on the service. Tracks already ordered won't arrive until you resume them there.",
 						"slskdNotice": "The service can't reach slskd: {{error}}",
 						"navidromeNotice": "The service isn't connected to Navidrome, so finished tracks can't be added to the queue.",
+						"lastOrder": "Last order: {{picked}} picked, {{downloaded}} downloaded, {{pending}} in progress",
 						"playlistsTitle": "Playlists it tops up",
 						"playlistsEmpty": "None yet. Open a playlist, then its menu, and choose “Top up with recommendations”.",
 						"playlistDescription": "Turn off to leave this playlist as it is",

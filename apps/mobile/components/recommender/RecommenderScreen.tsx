@@ -52,6 +52,7 @@ export default function RecommenderScreen() {
   const linkedPlaylists = useRecommender((store) => store.linkedPlaylists);
   const setConfig = useRecommender((store) => store.setConfig);
   const setConnected = useRecommender((store) => store.setConnected);
+  const report = useRecommender((store) => store.report);
   const unlinkPlaylist = useRecommender((store) => store.unlinkPlaylist);
   const clearConfig = useRecommender((store) => store.clearConfig);
   const [isTesting, setIsTesting] = useState(false);
@@ -219,6 +220,21 @@ export default function RecommenderScreen() {
                 message={t(
                   "app.settings.integrations.recommender.navidromeNotice",
                 )}
+              />
+            )}
+            {report && (
+              <SettingsNotice
+                tone={report.problem ? "warning" : "info"}
+                message={[
+                  t("app.settings.integrations.recommender.lastOrder", {
+                    picked: report.picked,
+                    downloaded: report.downloaded,
+                    pending: report.pending,
+                  }),
+                  report.problem,
+                ]
+                  .filter(Boolean)
+                  .join("\n")}
               />
             )}
             <SettingsSectionTitle

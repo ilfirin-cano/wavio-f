@@ -32,6 +32,10 @@ jest.mock("@/services/recommender", () => ({
   orderWave: jest.fn(),
   fetchWave: jest.fn(),
 }));
+const mockRefresh = jest.fn();
+jest.mock("@/services/queueAutoUpdate/smartPlaylist", () => ({
+  refreshPlaylistQueue: () => mockRefresh(),
+}));
 let mockOnSleep: () => void = () => {};
 jest.mock("@/services/backgroundTimer", () => ({
   backgroundSleep: async () => mockOnSleep(),
@@ -79,6 +83,7 @@ const portion = (
 beforeEach(() => {
   jest.resetAllMocks();
   mockOnSleep = () => {};
+  mockRefresh.mockResolvedValue(false);
   mockGetSong.mockImplementation(async (id: string) => ({ song: { id } }));
   order.mockResolvedValue({ id: "p1", started: true });
   useRecommenderBase.getState().__reset();
@@ -130,7 +135,7 @@ test("queues each track once as it gets ready, in the order they arrive", async 
 
 test("does not order again while a portion is on its way", async () => {
   fetchPortion
-    .mockResolvedValueOnce(portion({ 1: null }))
+    .mockResolvedValueOnce(portion({ 1: null, 2: null, 3: null }))
     .mockResolvedValue(portion({ 1: "n1", 2: "n2", 3: "n3" }, { done: true }));
   start(4);
   const first = topUpQueue();
@@ -213,4 +218,74 @@ test("a failed order gives the queue back and ends the wait", async () => {
   error.mockRestore();
   expect(settled).toHaveBeenCalled();
   expect(feedOwnsQueue()).toBe(false);
+});
+
+const states = (list: string[], extra: Record<string, unknown> = {}) => ({
+  ...portion({}, extra),
+  items: list.map((state, index) => ({
+    position: index + 1,
+    state,
+    navidrome_id: null,
+  })),
+});
+
+test("reads the playlist again as files land, without the service naming them", async () => {
+  const settled = jest.fn();
+  onQueueFeedSettled(settled);
+  mockRefresh.mockImplementation(async () => {
+    useQueue.getState().enqueueEnd([{ id: "new", url: "" }]);
+    return true;
+  });
+  fetchPortion
+    .mockResolvedValueOnce(states(["searching"]))
+    .mockResolvedValueOnce(states(["indexing"]))
+    .mockResolvedValueOnce(states(["indexing"]))
+    .mockResolvedValue(states(["failed"], { done: true }));
+  start(2);
+  await topUpQueue();
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+  expect(ids()).toEqual(["t0", "t1", "new"]);
+  expect(settled).toHaveBeenCalled();
+});
+
+test("orders again when what is still in progress can't fill the queue", async () => {
+  fetchPortion.mockImplementation(async (id: string) =>
+    id === "p1"
+      ? states(["not_found", "searching"])
+      : states(["not_found"], { done: true }),
+  );
+  order
+    .mockResolvedValueOnce({ id: "p1", started: true })
+    .mockResolvedValue({ id: "p2", started: true });
+  let sleeps = 0;
+  mockOnSleep = () => {
+    sleeps += 1;
+    if (sleeps === 2) void topUpQueue();
+  };
+  start(2);
+  await topUpQueue();
+  expect(sleeps).toBe(2);
+  expect(order).toHaveBeenCalledTimes(2);
+});
+
+test("tracks stuck in search hold the next order back only for a while", async () => {
+  const stuck = states(Array(10).fill("searching"));
+  const open = (orderedAt: number) =>
+    useRecommenderBase.setState({
+      openPortions: { wave: { id: "p1", handled: [], orderedAt } },
+    });
+  order.mockResolvedValue({ id: "p2", started: true });
+  fetchPortion.mockImplementation(async (id: string) =>
+    id === "p1" ? stuck : states([], { done: true }),
+  );
+  start(2);
+  open(Date.now());
+  mockOnSleep = () => start(2, "ordinary");
+  await topUpQueue();
+  expect(order).not.toHaveBeenCalled();
+
+  start(2);
+  open(Date.now() - 11 * 60_000);
+  await topUpQueue();
+  expect(order).toHaveBeenCalledTimes(1);
 });

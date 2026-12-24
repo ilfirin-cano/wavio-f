@@ -8,8 +8,9 @@ import {
   notifyQueueFeedSettled,
   registerQueueFeed,
 } from "@/services/playback/queueFeed";
+import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
 import { RECOMMENDER_FEEDS } from "@/services/recommender/feeds";
-import type { Portion } from "@/services/recommender/types";
+import type { Portion, PortionItemState } from "@/services/recommender/types";
 import { currentAuthScope } from "@/stores/auth";
 import { withoutHidden, withoutUnrecommended } from "@/stores/hiddenTracks";
 import useQueue, { type QueueTrack } from "@/stores/queue";
@@ -28,15 +29,24 @@ const SLOW_POLL_MS = 15_000;
 // The next track start picks an unfinished portion up again.
 const GIVE_UP_AFTER_MS = 60 * 60_000;
 const MAX_FAILED_POLLS = 20;
+// A few tracks can stay in search for hours. They still reach the playlist once
+// found, so after this long they no longer hold the next order back.
+const STALE_PORTION_MS = 10 * 60_000;
+
+const PENDING: ReadonlySet<PortionItemState> = new Set([
+  "waiting",
+  "searching",
+  "downloading",
+  "indexing",
+]);
 
 // The playlist whose portion is being ordered or waited for right now.
 let working: { scope: string; playlistId: string } | null = null;
 // The playlist whose last order didn't go through: endless playback may carry
 // on from it, if the listener has that on.
 let failedPlaylistId: string | null = null;
-// A track started while a portion was still on its way, so whether to order
-// another is decided once this one is settled.
-let startedMeanwhile = false;
+// A track has started since the last order, so another one may be due.
+let trackStarted = false;
 
 function playingLinkedPlaylist(): string | null {
   const { source } = useQueue.getState();
@@ -56,8 +66,33 @@ function tracksAhead(): number {
   return currentIndex == null ? 0 : queue.length - 1 - currentIndex;
 }
 
-// Queues what is ready and not queued yet. The service only names the song; its
-// details and the audio come from the music server.
+const hasFile = (state: PortionItemState) =>
+  state === "indexing" || state === "ready" || state === "failed";
+
+function reportPortion(portion: Portion) {
+  useRecommenderBase.getState().setReport({
+    picked: portion.items.length,
+    downloaded: portion.items.filter(
+      ({ state }) => state === "indexing" || state === "ready",
+    ).length,
+    pending: portion.items.filter(({ state }) => PENDING.has(state)).length,
+    problem: portion.error ?? portion.navidrome_error ?? portion.slskd_error,
+  });
+}
+
+function nextOrderIsDue(playlistId: string, portion: Portion): boolean {
+  if (!trackStarted || portion.picking || portion.paused) return false;
+  const ahead = tracksAhead();
+  if (ahead >= TOP_UP_BELOW) return false;
+  const pending = portion.items.filter(({ state }) => PENDING.has(state));
+  if (ahead + pending.length < TOP_UP_BELOW) return true;
+  const orderedAt =
+    useRecommenderBase.getState().openPortions[playlistId]?.orderedAt ?? 0;
+  return Date.now() - orderedAt > STALE_PORTION_MS;
+}
+
+// Queues what is ready but not in the playlist on the music server yet. The
+// service only names the song; its details and the audio come from there.
 async function queueReadyItems(
   playlistId: string,
   portion: Portion,
@@ -102,7 +137,7 @@ async function queueReadyItems(
   notifyQueueFeedSettled();
 }
 
-type Outcome = "finished" | "gone" | "suspended";
+type Outcome = "finished" | "suspended";
 
 async function followPortion(
   playlistId: string,
@@ -112,6 +147,8 @@ async function followPortion(
   const feed = useRecommenderBase.getState().linkedPlaylists[playlistId];
   const startedAt = Date.now();
   let failedPolls = 0;
+  let seenFiles = 0;
+  let playlistReadAt = 0;
   while (stillWanted()) {
     let portion: Portion | null = null;
     try {
@@ -121,12 +158,26 @@ async function followPortion(
       const status = axios.isAxiosError(error)
         ? error.response?.status
         : undefined;
-      if (status === 404) return "gone";
+      if (status === 404) return "finished";
       failedPolls += 1;
       if (status === 401 || failedPolls >= MAX_FAILED_POLLS) return "suspended";
     }
     if (!stillWanted()) break;
     if (portion) {
+      reportPortion(portion);
+      // New files show up in the playlist on the music server whether or not
+      // the service can tell their ids, so the playlist is what gets read.
+      const files = portion.items.filter(({ state }) => hasFile(state)).length;
+      const indexing = portion.items.some(({ state }) => state === "indexing");
+      if (
+        files !== seenFiles ||
+        (indexing && Date.now() - playlistReadAt >= SLOW_POLL_MS)
+      ) {
+        seenFiles = files;
+        playlistReadAt = Date.now();
+        if (await refreshPlaylistQueue()) notifyQueueFeedSettled();
+        if (!stillWanted()) break;
+      }
       await queueReadyItems(playlistId, portion, stillWanted);
       if (!stillWanted()) break;
       const handled = new Set(
@@ -136,6 +187,7 @@ async function followPortion(
         (item) => item.state === "ready" && !handled.has(item.position),
       );
       if (portion.done && !leftover) return "finished";
+      if (nextOrderIsDue(playlistId, portion)) return "finished";
       // Someone paused the downloads on the service: nothing will come until
       // they resume, and ordering again would resume them.
       if (portion.paused && !portion.picking && !leftover) return "suspended";
@@ -168,6 +220,12 @@ async function orderPortion(playlistId: string): Promise<string | null> {
     return id;
   } catch (error) {
     failedPlaylistId = playlistId;
+    useRecommenderBase.getState().setReport({
+      picked: 0,
+      downloaded: 0,
+      pending: 0,
+      problem: error instanceof Error ? error.message : String(error),
+    });
     logError("[recommender] order failed:", error);
     return null;
   }
@@ -178,42 +236,36 @@ async function orderPortion(playlistId: string): Promise<string | null> {
 export async function topUpQueue(): Promise<void> {
   const playlistId = playingLinkedPlaylist();
   if (!playlistId || !getIsEffectivelyOnline()) return;
-  if (isWorkingOn(playlistId)) {
-    startedMeanwhile = true;
-    return;
-  }
-  const resumed =
-    useRecommenderBase.getState().openPortions[playlistId]?.id ?? null;
-  if (!resumed && tracksAhead() >= TOP_UP_BELOW) return;
+  trackStarted = true;
+  if (isWorkingOn(playlistId)) return;
+  const openPortionId = () =>
+    useRecommenderBase.getState().openPortions[playlistId]?.id;
+  if (!openPortionId() && tracksAhead() >= TOP_UP_BELOW) return;
 
   const job = { scope: currentAuthScope(), playlistId };
   working = job;
-  startedMeanwhile = false;
-  let settled = false;
   const stillWanted = () =>
     working === job &&
     job.scope === currentAuthScope() &&
     playingLinkedPlaylist() === playlistId;
 
   try {
-    if (resumed) {
-      const outcome = await followPortion(playlistId, resumed, stillWanted);
+    while (stillWanted()) {
+      let portionId: string | null = openPortionId() ?? null;
+      if (!portionId) {
+        if (!trackStarted || tracksAhead() >= TOP_UP_BELOW) return;
+        trackStarted = false;
+        portionId = await orderPortion(playlistId);
+        if (!portionId || !stillWanted()) return;
+      }
+      const outcome = await followPortion(playlistId, portionId, stillWanted);
       if (outcome === "suspended" || !stillWanted()) return;
       useRecommenderBase.getState().closePortion(playlistId);
-      if (tracksAhead() >= TOP_UP_BELOW) return;
-    }
-    const portionId = await orderPortion(playlistId);
-    if (!portionId || !stillWanted()) return;
-    const outcome = await followPortion(playlistId, portionId, stillWanted);
-    if (outcome !== "suspended" && stillWanted()) {
-      useRecommenderBase.getState().closePortion(playlistId);
-      settled = true;
     }
   } finally {
     if (working === job) {
       working = null;
-      if (settled && startedMeanwhile) void topUpQueue();
-      if (!isWorkingOn(playlistId)) notifyQueueFeedSettled();
+      notifyQueueFeedSettled();
     }
   }
 }
