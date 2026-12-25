@@ -339,55 +339,37 @@ test("going back to a requested wave plays it at once", async () => {
 const playWaveFromQueue = (ids: string, queued: number[]) => {
   const wave = { portionId: "p1", kind: "artist", label: "Кино" } as const;
   useRecommenderBase.getState().setRequestWave(wave);
-  useRecommenderBase.getState().setRequestProgress({ queued });
+  useRecommenderBase.getState().setRequestQueued(queued);
   useQueue
     .getState()
     .playNow(songs(ids) as QueueTrack[], 0, requestSource(wave), false);
   mockPlaying = true;
 };
-const growing = (states: Record<string, string>, done = true) => ({
-  ...portion(states, done),
-  growing: true,
-});
+const ready = (count: number) =>
+  Object.fromEntries(
+    Array.from({ length: count }, (_, index) => [`n${index + 1}`, "ready"]),
+  );
 
-test("a playing requested wave takes in what the service has added", async () => {
+test("a playing requested wave takes in what is still arriving", async () => {
   // The listener has taken n2 out of the queue; it stays out.
   playWaveFromQueue("n1 n3 n4 n5 n6 n7", [1, 2, 3, 4, 5, 6, 7]);
-  const ready = Object.fromEntries(
-    [1, 2, 3, 4, 5, 6, 7].map((n) => [`n${n}`, "ready"]),
-  );
   fetchPortion
-    .mockResolvedValueOnce(growing({ ...ready, n8: "downloading" }, false))
-    .mockResolvedValue(growing({ ...ready, n8: "ready" }));
+    .mockResolvedValueOnce(portion({ ...ready(7), n8: "downloading" }))
+    .mockResolvedValue(portion(ready(8), true));
   followPlayingRequestWave();
   expect(useRecommenderBase.getState().preparing).toBeNull();
   await settle();
   expect(queue().ids).toBe("n1 n3 n4 n5 n6 n7 n8");
-  // Enough is left to play, so the service isn't asked again until the next track.
+  // Enough is left to play, so nothing is ordered ahead of time.
+  expect(extend).not.toHaveBeenCalled();
   expect(fetchPortion).toHaveBeenCalledTimes(2);
   expect(feedExpectsTracks()).toBe(false);
   expect(feedOwnsQueue()).toBe(true);
-  followPlayingRequestWave();
-  await settle();
-  expect(fetchPortion).toHaveBeenCalledTimes(3);
 });
 
-test("a growing wave about to run out is waited for", async () => {
+test("a requested wave is left alone once other music plays", async () => {
   playWaveFromQueue("n1", [1]);
-  fetchPortion
-    .mockResolvedValueOnce(growing({ n1: "ready" }))
-    .mockResolvedValueOnce(growing({ n1: "ready", n2: "waiting" }, false))
-    .mockResolvedValue(portion({ n1: "ready", n2: "ready" }, true));
-  followPlayingRequestWave();
-  expect(feedExpectsTracks()).toBe(true);
-  await settle();
-  expect(queue().ids).toBe("n1 n2");
-  expect(feedOwnsQueue()).toBe(false);
-});
-
-test("a growing wave is left alone once other music plays", async () => {
-  playWaveFromQueue("n1", [1]);
-  fetchPortion.mockResolvedValue(growing({ n1: "ready" }));
+  fetchPortion.mockResolvedValue(portion({ n1: "ready", n2: "waiting" }));
   mockOnSleep = () => listenTo("x");
   followPlayingRequestWave();
   await settle();
@@ -402,7 +384,6 @@ test("a growing wave is left alone once other music plays", async () => {
 test("a track started near the end of the wave orders more of it", async () => {
   playWaveFromQueue("n1", [1]);
   extend.mockResolvedValue({ id: "p1", started: true });
-  // The service itself sees no need: it doesn't say the wave grows.
   fetchPortion
     .mockResolvedValueOnce(portion({ n1: "ready" }, true))
     .mockResolvedValueOnce(portion({ n1: "ready", n2: "searching" }))
@@ -423,5 +404,7 @@ test("a service that can't extend the wave is asked once per track", async () =>
   await settle();
   expect(extend).toHaveBeenCalledTimes(1);
   expect(feedExpectsTracks()).toBe(false);
+  // Endless playback may take over.
+  expect(feedOwnsQueue()).toBe(false);
   quiet.mockRestore();
 });

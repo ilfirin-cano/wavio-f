@@ -5,7 +5,6 @@ import type { PortionItem } from "@/services/recommender/types";
 import useRecommender from "@/stores/recommender";
 
 const POLL_MS = 4_000;
-const GROWING_POLL_MS = 30_000;
 const NO_ITEMS: PortionItem[] = [];
 
 const ON_THE_WAY = new Set<PortionItem["state"]>([
@@ -32,10 +31,7 @@ export function useRequestWave() {
     queryFn: () => fetchWave(portionId),
     enabled: !!portionId,
     refetchOnMount: "always",
-    refetchInterval: ({ state: { data } }) => {
-      if (!data?.done) return POLL_MS;
-      return data.growing ? GROWING_POLL_MS : false;
-    },
+    refetchInterval: ({ state }) => (state.data?.done ? false : POLL_MS),
   });
 
   const items = portion?.items ?? NO_ITEMS;
@@ -62,7 +58,7 @@ export function useRequestWave() {
     isOrdering: !portionId && preparing,
     orderFailed: !!wave && !portionId && !preparing,
     isPicking: !!portionId && (isLoading || !!portion?.picking),
-    isDone: !!portion?.done && !portion.growing,
+    isDone: !!portion?.done,
     isError: isError && !portion,
     refetch,
   };

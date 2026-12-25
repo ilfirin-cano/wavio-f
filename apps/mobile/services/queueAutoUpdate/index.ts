@@ -27,7 +27,7 @@ function startedTrackKey(): string | null {
 
 // Updates the queue each time a track of a playlist starts playing: a smart
 // playlist is read again, one the recommendation service looks after is topped
-// up near its end, and a requested wave takes in what the service has added. Wired from index.js, since playback goes on with no UI.
+// up near its end, and so is a requested wave. Wired from index.js, since playback goes on with no UI.
 export function startQueueAutoUpdate(): () => void {
   let handledKey: string | null = null;
   let timer: BackgroundTimer | null = null;

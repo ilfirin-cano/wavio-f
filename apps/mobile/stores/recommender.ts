@@ -37,13 +37,6 @@ export type RequestWave = {
   about?: WaveAbout;
 };
 
-export type RequestProgress = {
-  // Positions of the wave's portion that are in the queue already.
-  queued: number[];
-  // The service goes on adding tracks to the wave.
-  growing: boolean;
-};
-
 // Connection to the self-hosted recommendation service, per (server, user): it
 // downloads into the library of one music server.
 interface RecommenderStore {
@@ -57,11 +50,12 @@ interface RecommenderStore {
   openPortions: Record<string, OpenPortion>;
   report: PortionReport | null;
   requestWave: RequestWave | null;
-  requestProgress: RequestProgress;
+  // Positions of its portion that are in the queue already.
+  requestQueued: number[];
   // The wave being waited for, with nothing to play yet. Not persisted.
   preparing: WaveKind | null;
   setRequestWave: (wave: RequestWave) => void;
-  setRequestProgress: (progress: Partial<RequestProgress>) => void;
+  setRequestQueued: (positions: number[]) => void;
   setPreparing: (preparing: WaveKind | null) => void;
   setReport: (report: PortionReport | null) => void;
   setConfig: (config: { serverUrl: string; apiKey: string }) => void;
@@ -76,8 +70,6 @@ interface RecommenderStore {
   __reset: () => void;
 }
 
-const NO_PROGRESS: RequestProgress = { queued: [], growing: false };
-
 const initialState = {
   serverUrl: "",
   apiKey: "",
@@ -86,7 +78,7 @@ const initialState = {
   openPortions: {} as Record<string, OpenPortion>,
   report: null as PortionReport | null,
   requestWave: null as RequestWave | null,
-  requestProgress: NO_PROGRESS,
+  requestQueued: [] as number[],
   preparing: null as WaveKind | null,
 };
 
@@ -116,12 +108,10 @@ const useRecommenderBase = create<RecommenderStore>()(
       },
 
       setRequestWave: (requestWave) => {
-        set({ requestWave, requestProgress: NO_PROGRESS });
+        set({ requestWave, requestQueued: [] });
       },
-      setRequestProgress: (progress) => {
-        set((state) => ({
-          requestProgress: { ...state.requestProgress, ...progress },
-        }));
+      setRequestQueued: (requestQueued) => {
+        set({ requestQueued });
       },
       setPreparing: (preparing) => {
         set({ preparing });
@@ -235,7 +225,7 @@ const useRecommenderBase = create<RecommenderStore>()(
         linkedPlaylists: state.linkedPlaylists,
         openPortions: state.openPortions,
         requestWave: state.requestWave,
-        requestProgress: state.requestProgress,
+        requestQueued: state.requestQueued,
       }),
     },
   ),
