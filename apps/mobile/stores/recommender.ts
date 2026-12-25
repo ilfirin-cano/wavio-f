@@ -37,6 +37,13 @@ export type RequestWave = {
   about?: WaveAbout;
 };
 
+export type RequestProgress = {
+  // Positions of the wave's portion that are in the queue already.
+  queued: number[];
+  // The service goes on adding tracks to the wave.
+  growing: boolean;
+};
+
 // Connection to the self-hosted recommendation service, per (server, user): it
 // downloads into the library of one music server.
 interface RecommenderStore {
@@ -50,9 +57,11 @@ interface RecommenderStore {
   openPortions: Record<string, OpenPortion>;
   report: PortionReport | null;
   requestWave: RequestWave | null;
+  requestProgress: RequestProgress;
   // The wave being waited for, with nothing to play yet. Not persisted.
   preparing: WaveKind | null;
   setRequestWave: (wave: RequestWave) => void;
+  setRequestProgress: (progress: Partial<RequestProgress>) => void;
   setPreparing: (preparing: WaveKind | null) => void;
   setReport: (report: PortionReport | null) => void;
   setConfig: (config: { serverUrl: string; apiKey: string }) => void;
@@ -67,6 +76,8 @@ interface RecommenderStore {
   __reset: () => void;
 }
 
+const NO_PROGRESS: RequestProgress = { queued: [], growing: false };
+
 const initialState = {
   serverUrl: "",
   apiKey: "",
@@ -75,6 +86,7 @@ const initialState = {
   openPortions: {} as Record<string, OpenPortion>,
   report: null as PortionReport | null,
   requestWave: null as RequestWave | null,
+  requestProgress: NO_PROGRESS,
   preparing: null as WaveKind | null,
 };
 
@@ -104,7 +116,12 @@ const useRecommenderBase = create<RecommenderStore>()(
       },
 
       setRequestWave: (requestWave) => {
-        set({ requestWave });
+        set({ requestWave, requestProgress: NO_PROGRESS });
+      },
+      setRequestProgress: (progress) => {
+        set((state) => ({
+          requestProgress: { ...state.requestProgress, ...progress },
+        }));
       },
       setPreparing: (preparing) => {
         set({ preparing });
@@ -218,6 +235,7 @@ const useRecommenderBase = create<RecommenderStore>()(
         linkedPlaylists: state.linkedPlaylists,
         openPortions: state.openPortions,
         requestWave: state.requestWave,
+        requestProgress: state.requestProgress,
       }),
     },
   ),

@@ -12,7 +12,11 @@ import {
 } from "@/services/playback/queueFeed";
 import { playTracks, togglePlayPause } from "@/services/player";
 import { fetchWave, orderWave } from "@/services/recommender";
-import { PORTION_SIZE, RECOMMENDER_FEEDS } from "@/services/recommender/feeds";
+import {
+  PORTION_SIZE,
+  RECOMMENDER_FEEDS,
+  TOP_UP_BELOW,
+} from "@/services/recommender/feeds";
 import type {
   Portion,
   PortionItem,
@@ -35,6 +39,7 @@ import useQueue, {
   type QueueTrack,
 } from "@/stores/queue";
 import {
+  type RequestProgress,
   type RequestWave,
   useRecommenderBase,
   type WaveKind,
@@ -64,6 +69,7 @@ type Job = {
   startWhenReady: boolean;
   // Tracks that are there by then replace whatever is playing.
   replaceUntil: number;
+  // Set once the wave is what the queue plays from.
   source: QueueSource;
 };
 
@@ -144,9 +150,21 @@ function bringIn(active: Job, tracks: Tracks, source: QueueSource): boolean {
   return true;
 }
 
-const pollPause = (startedAt: number, failedPolls: number) =>
+function tracksAhead(): number {
+  const { queue, currentIndex } = useQueue.getState();
+  return currentIndex == null ? 0 : queue.length - 1 - currentIndex;
+}
+
+// A complete wave that still grows is waited for only while it is about to run
+// out. Otherwise the next track start looks at it again.
+const needsMore = (active: Job) =>
+  active.source
+    ? tracksAhead() < TOP_UP_BELOW
+    : Date.now() - active.orderedAt < START_WITHIN_MS;
+
+const pollPause = (startedAt: number, slow: boolean) =>
   backgroundSleep(
-    failedPolls > 0 || Date.now() - startedAt > SLOW_POLL_AFTER_MS
+    slow || Date.now() - startedAt > SLOW_POLL_AFTER_MS
       ? SLOW_POLL_MS
       : POLL_MS,
   );
@@ -161,6 +179,7 @@ async function watchPortion(
   const startedAt = Date.now();
   let failedPolls = 0;
   while (isWanted(active)) {
+    let waitsForGrowth = false;
     let portion: Portion | null = null;
     try {
       portion = await fetchWave(portionId);
@@ -182,12 +201,16 @@ async function watchPortion(
       }
       if (!isWanted(active)) break;
       const indexing = portion.items.some(({ state }) => state === "indexing");
-      if (portion.done || (portion.paused && !portion.picking && !indexing)) {
+      waitsForGrowth = portion.done && !!portion.growing && needsMore(active);
+      if (
+        (portion.done && !waitsForGrowth) ||
+        (portion.paused && !portion.picking && !indexing)
+      ) {
         return "exhausted";
       }
     }
     if (Date.now() - startedAt > GIVE_UP_AFTER_MS) return "exhausted";
-    await pollPause(startedAt, failedPolls);
+    await pollPause(startedAt, failedPolls > 0 || waitsForGrowth);
   }
   return "stopped";
 }
@@ -250,16 +273,11 @@ export const isMyWaveSource = (source: QueueSource, playlistId?: string) =>
   !!source.id &&
   (source.id === playlistId || source.name === WAVE_NAME);
 
-const hasMoreToPlay = () => {
-  const { queue, currentIndex } = useQueue.getState();
-  return currentIndex != null && currentIndex < queue.length - 1;
-};
-
 // Pauses or resumes the wave when it is what the player holds. One paused on
 // its last track is left to be started over with what has arrived since.
 function toggled(isCurrent: boolean): boolean {
   if (!isCurrent) return false;
-  if (!getPlaybackSnapshot().playing && !hasMoreToPlay()) return false;
+  if (!getPlaybackSnapshot().playing && tracksAhead() === 0) return false;
   togglePlayPause();
   return true;
 }
@@ -376,11 +394,25 @@ async function songsOf(
 
 // Plays the tracks of a requested wave as they arrive. The service makes a new
 // playlist of the same name for each request, so the portion is what is read.
-async function followRequest(active: Job, wave: RequestWave) {
-  const handled = new Set<number>();
+async function followRequest(
+  active: Job,
+  wave: RequestWave,
+  handled = new Set<number>(),
+) {
+  let lastPortion: Portion | null = null;
+  const remember = (progress: Partial<RequestProgress>) => {
+    const { requestWave, setRequestProgress } = useRecommenderBase.getState();
+    if (requestWave?.portionId === wave.portionId) setRequestProgress(progress);
+  };
   const source = requestSource(wave);
   try {
     const outcome = await watchPortion(active, wave.portionId, async (p) => {
+      lastPortion = p;
+      remember({ growing: !!p.growing });
+      const movedOn = () =>
+        !!active.source &&
+        !sameSource(useQueue.getState().source, active.source);
+      if (movedOn()) return "done";
       const songs = await songsOf(p.items, handled);
       if (!isWanted(active)) return "continue";
       // One of its tracks was started from the wave's own screen.
@@ -390,12 +422,11 @@ async function followRequest(active: Job, wave: RequestWave) {
       }
       if (songs.length === 0) return "continue";
       if (active.source) {
-        if (!sameSource(useQueue.getState().source, active.source)) {
-          return "done";
-        }
+        if (movedOn()) return "done";
         const queued = new Set(useQueue.getState().queue.map(({ id }) => id));
         const added = listenable(songs).filter(({ id }) => !queued.has(id));
         if (added.length > 0) useQueue.getState().enqueueEnd(added);
+        remember({ queued: [...handled] });
         notifyQueueFeedSettled();
         return "continue";
       }
@@ -408,12 +439,15 @@ async function followRequest(active: Job, wave: RequestWave) {
       if (tracks.fresh.length === 0) return "continue";
       if (!bringIn(active, tracks, source)) return "done";
       active.source = source;
+      remember({ queued: [...handled] });
       useRecommenderBase.getState().setPreparing(null);
       notifyQueueFeedSettled();
       return "continue";
     });
-    if (outcome === "exhausted" && !active.source && isWanted(active)) {
-      raise("WAVE_NOTHING_FOUND");
+    if (outcome === "exhausted" && isWanted(active)) {
+      if (!active.source) raise("WAVE_NOTHING_FOUND");
+      // The service stopped answering, so nothing is to be expected from it.
+      if (!(lastPortion as Portion | null)?.done) remember({ growing: false });
     }
   } finally {
     endJob(active);
@@ -455,7 +489,8 @@ export async function startRequestWave(
 // Goes back to the last requested wave.
 export function playRequestWave(wave: RequestWave) {
   if (toggled(isRequestWaveSource(playingSource(), wave))) return;
-  if (!readySetup() || !wave.portionId || job?.kind === "request") return;
+  if (!readySetup() || !wave.portionId) return;
+  if (job?.kind === "request" && !job.source) return;
   const active = beginJob("request");
   active.replaceUntil = Date.now() + REPLACE_WITHIN_MS;
   void followRequest(active, wave);
@@ -467,8 +502,42 @@ export function keepRequestWaveGoing(wave: RequestWave) {
   void followRequest(beginJob("request"), wave);
 }
 
+// The service goes on adding to a requested wave while it is listened to. Run at
+// every track start, also of a queue that was restored at launch.
+export function followPlayingRequestWave() {
+  const { requestWave, requestProgress, isConnected } =
+    useRecommenderBase.getState();
+  if (!requestWave?.portionId || !isConnected || !getIsEffectivelyOnline()) {
+    return;
+  }
+  const source = playingSource();
+  if (!isRequestWaveSource(source, requestWave)) return;
+  if (job && isWanted(job)) return;
+  job = {
+    kind: "request",
+    scope: currentAuthScope(),
+    orderedAt: Date.now(),
+    from: source,
+    startWhenReady: false,
+    replaceUntil: 0,
+    source,
+  };
+  void followRequest(job, requestWave, new Set(requestProgress.queued));
+}
+
+function playsGrowingWave(): boolean {
+  const { requestWave, requestProgress, isConnected } =
+    useRecommenderBase.getState();
+  return (
+    isConnected &&
+    !!requestWave &&
+    requestProgress.growing &&
+    isRequestWaveSource(playingSource(), requestWave)
+  );
+}
+
 registerQueueFeed({
-  ownsQueue: () => feedsCurrentQueue(),
+  ownsQueue: () => feedsCurrentQueue() || playsGrowingWave(),
   isExpectingTracks: () => feedsCurrentQueue(),
 });
 

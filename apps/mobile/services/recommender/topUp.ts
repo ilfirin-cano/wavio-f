@@ -9,7 +9,7 @@ import {
   registerQueueFeed,
 } from "@/services/playback/queueFeed";
 import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
-import { RECOMMENDER_FEEDS } from "@/services/recommender/feeds";
+import { RECOMMENDER_FEEDS, TOP_UP_BELOW } from "@/services/recommender/feeds";
 import type { Portion, PortionItemState } from "@/services/recommender/types";
 import { currentAuthScope } from "@/stores/auth";
 import { withoutHidden, withoutUnrecommended } from "@/stores/hiddenTracks";
@@ -17,9 +17,6 @@ import useQueue, { type QueueTrack } from "@/stores/queue";
 import { useRecommenderBase } from "@/stores/recommender";
 import { childToTrack } from "@/utils/childToTrack";
 import { logError } from "@/utils/log";
-
-// A track starting with fewer than this many behind it orders the next portion.
-export const TOP_UP_BELOW = 5;
 
 const POLL_MS = 4_000;
 // Finding and downloading takes minutes; past the first few there is no point

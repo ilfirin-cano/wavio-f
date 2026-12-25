@@ -28,6 +28,11 @@ jest.mock("@/services/queueAutoUpdate/smartPlaylist", () => ({
     mockCalls.push("refresh");
   },
 }));
+jest.mock("@/services/recommender/playWave", () => ({
+  followPlayingRequestWave: () => {
+    mockCalls.push("wave");
+  },
+}));
 jest.mock("@/services/recommender/topUp", () => ({
   topUpQueue: async () => {
     mockCalls.push("topUp");
@@ -41,7 +46,7 @@ const setPlaying = (playing: boolean) => {
   mockPlayback.playing = playing;
   for (const listener of mockPlayback.listeners) listener();
 };
-const start = (type: "playlist" | "album") =>
+const start = (type: "playlist" | "album" | "wave") =>
   useQueue.getState().playNow(
     ["a", "b", "c"].map((id) => ({ id, url: id }) as QueueTrack),
     0,
@@ -92,6 +97,15 @@ test("a queue restored at launch waits for playback", async () => {
   setPlaying(true);
   await settle();
   expect(mockCalls).toEqual(["refresh", "topUp"]);
+});
+
+test("a requested wave is looked at on every track start", async () => {
+  start("wave");
+  setPlaying(true);
+  await settle();
+  useQueue.getState().next();
+  await settle();
+  expect(mockCalls).toEqual(["wave", "wave"]);
 });
 
 test("leaves queues that are not a playlist alone", async () => {

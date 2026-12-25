@@ -67,6 +67,9 @@ export type Portion = {
   created: number;
   picking: boolean;
   done: boolean;
+  // The service keeps adding tracks to it as they are listened to. Only the
+  // requested wave grows; its other portions are ordered one by one.
+  growing?: boolean;
   error: string | null;
   ready: number;
   items: PortionItem[];

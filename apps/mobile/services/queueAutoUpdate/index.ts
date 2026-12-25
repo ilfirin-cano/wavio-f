@@ -8,6 +8,7 @@ import {
   setBackgroundTimeout,
 } from "@/services/backgroundTimer";
 import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
+import { followPlayingRequestWave } from "@/services/recommender/playWave";
 import { topUpQueue } from "@/services/recommender/topUp";
 import useQueue from "@/stores/queue";
 import { logError } from "@/utils/log";
@@ -18,13 +19,15 @@ const SETTLE_MS = 1_500;
 function startedTrackKey(): string | null {
   const { source, getCurrent } = useQueue.getState();
   const current = getCurrent();
-  if (!current || source?.type !== "playlist") return null;
+  if (!current || (source?.type !== "playlist" && source?.type !== "wave")) {
+    return null;
+  }
   return `${source.id}:${current.id}`;
 }
 
 // Updates the queue each time a track of a playlist starts playing: a smart
 // playlist is read again, one the recommendation service looks after is topped
-// up near its end. Wired from index.js, since playback goes on with no UI.
+// up near its end, and a requested wave takes in what the service has added. Wired from index.js, since playback goes on with no UI.
 export function startQueueAutoUpdate(): () => void {
   let handledKey: string | null = null;
   let timer: BackgroundTimer | null = null;
@@ -41,6 +44,10 @@ export function startQueueAutoUpdate(): () => void {
     timer = null;
     if (running || !due()) return;
     handledKey = startedTrackKey();
+    if (useQueue.getState().source?.type === "wave") {
+      followPlayingRequestWave();
+      return;
+    }
     running = true;
     try {
       await refreshPlaylistQueue();

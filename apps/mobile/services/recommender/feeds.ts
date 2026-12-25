@@ -13,6 +13,8 @@ type FeedDefinition = {
   fetch: (portionId: string) => Promise<Portion>;
 };
 
+// A track starting with fewer than this many behind it needs the next ones.
+export const TOP_UP_BELOW = 5;
 export const PORTION_SIZE = 15;
 
 export const RECOMMENDER_FEEDS: Record<RecommenderFeed, FeedDefinition> = {
