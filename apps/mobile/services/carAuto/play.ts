@@ -2,6 +2,7 @@ import { playAudiobook } from "@/services/audiobooks/play";
 import { getArtistSongs, getSong } from "@/services/backend/browsing";
 import { isFeatureEnabled } from "@/services/features";
 import { playTracks, refuseHiddenPick } from "@/services/player";
+import { playMyWave } from "@/services/recommender/playWave";
 import type { AppFeature } from "@/stores/app";
 import useQueue, { type QueueSource, type QueueTrack } from "@/stores/queue";
 import useRecentPlays from "@/stores/recentPlays";
@@ -167,6 +168,7 @@ async function startMediaId(
     if (id.kind === "track" || id.kind === "episode") {
       return playLeaf(id.parent, id.id);
     }
+    if (id.kind === "wave") return playMyWave({ toggle: false });
     if (id.kind === "book") return playAudiobook(id.id);
     return playCollection(await collectionFor(id), options);
   } catch {

@@ -47,6 +47,7 @@ export type MediaId =
   | { kind: "offlineCollection"; id: string }
   | { kind: "radioStation"; id: string }
   | { kind: "mix"; mix: MixKind; arg?: string }
+  | { kind: "wave" }
   | { kind: "podcast"; source: PodcastSource; id: string }
   | { kind: "book"; id: string }
   | { kind: "search"; query: string }
@@ -95,6 +96,8 @@ export function encodeMediaId(id: MediaId): string {
       return id.arg === undefined
         ? `mix:${id.mix}`
         : `mix:${id.mix}:${enc(id.arg)}`;
+    case "wave":
+      return "wave:mine";
     case "podcast":
       return `podcast:${id.source}:${id.id}`;
     case "book":
@@ -163,6 +166,8 @@ export function parseMediaId(raw: string): MediaId | null {
         ? { kind: "mix", mix }
         : { kind: "mix", mix, arg: dec(rest.slice(sep + 1)) };
     }
+    case "wave":
+      return rest === "mine" ? { kind: "wave" } : null;
     case "podcast": {
       const sep = rest.indexOf(":");
       if (sep === -1) return null;
@@ -201,6 +206,8 @@ export function artFallbackFor(raw: string): ArtFallback | undefined {
       return "radio";
     case "mix":
       return id.mix === "artist" ? "artist" : "playlist";
+    case "wave":
+      return "playlist";
     case "podcast":
     case "episode":
       return "podcast";

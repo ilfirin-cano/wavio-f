@@ -11,6 +11,7 @@ import { currentAuthScope } from "@/stores/auth";
 import { carAutoSettings, SECTION_FEATURES } from "@/stores/carAuto";
 import usePodcasts, { podcastFavoritesForScope } from "@/stores/podcasts";
 import useRecentPlays from "@/stores/recentPlays";
+import { useRecommenderBase } from "@/stores/recommender";
 import { encodeMediaId, type RowKey, type SectionKey } from "../mediaId";
 import {
   albumNode,
@@ -90,8 +91,17 @@ const rowEntry = (key: RowKey): BrowseNode =>
     childrenStyle: key === "mixes" ? "list" : styleFor("albums"),
   });
 
+const waveEntry = (): BrowseNode => ({
+  id: encodeMediaId({ kind: "wave" }),
+  title: t("wave"),
+  playable: true,
+  icon: "mixes",
+});
+
 export function homeListing(): Listing {
-  return { nodes: carAutoSettings().homeRows.map(rowEntry) };
+  const rows = carAutoSettings().homeRows.map(rowEntry);
+  const { isConnected } = useRecommenderBase.getState();
+  return { nodes: isConnected ? [waveEntry(), ...rows] : rows };
 }
 
 export function libraryListing(): Listing {

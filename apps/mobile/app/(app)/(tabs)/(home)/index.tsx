@@ -43,6 +43,7 @@ import {
 } from "@/components/home/sections/SongCarouselSection";
 import StarredAlbumsSection from "@/components/home/sections/StarredAlbumsSection";
 import StarredSongsSection from "@/components/home/sections/StarredSongsSection";
+import WaveSection from "@/components/home/sections/WaveSection";
 import TabHeaderGradient, {
   TabHeaderGradientBackdrop,
 } from "@/components/TabHeaderGradient";
@@ -91,6 +92,8 @@ const HOME_REFRESH_KEYS = [
   ["playlists"],
   ["nowPlaying"],
   ["genres"],
+  ["playlist"],
+  ["recommender", "status"],
   // Only the playlist *list*. The resolve keys are deliberately absent: they
   // each cost ~60 backend searches, which is not what a pull on Home asks for.
   ["listenbrainz", "createdFor"],
@@ -264,6 +267,8 @@ export default function HomeScreen() {
   const renderSection = useCallback(
     (item: HomeSectionDescriptor, index: number) => {
       switch (item.kind) {
+        case "wave":
+          return <WaveSection />;
         case "recentPlays":
           return <RecentPlaysSection />;
         case "nowPlaying":

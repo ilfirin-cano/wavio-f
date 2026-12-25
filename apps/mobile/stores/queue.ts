@@ -29,6 +29,9 @@ export type QueueSource = {
     | "mix"
     // The whole library, shuffled ("Shuffle library"). Not navigable either.
     | "shuffleLibrary"
+    // A wave the recommendation service made around a track, an artist or the
+    // favorites; `id` is its portion there. Not navigable either.
+    | "wave"
     // An Audiobookshelf book; `id` is its library item id.
     | "audiobook";
   name: string;
@@ -140,6 +143,7 @@ const GENERATED_SOURCE_TYPES = new Set<NonNullable<QueueSource>["type"]>([
   "listenbrainz",
   "mix",
   "shuffleLibrary",
+  "wave",
 ]);
 
 export function shuffleKey(source: QueueSource): string | null {

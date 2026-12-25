@@ -28,7 +28,7 @@ const availability = (
   features = allFeatures,
 ): HomeSectionAvailability => ({
   capabilities: allCapabilities,
-  integrations: { listenBrainz, lastFm },
+  integrations: { listenBrainz, lastFm, recommender: listenBrainz },
   features,
 });
 
@@ -128,7 +128,11 @@ describe("favorite albums and songs sections", () => {
         genres,
         availability: {
           capabilities: getCapabilities(serverType),
-          integrations: { listenBrainz: false, lastFm: false },
+          integrations: {
+            listenBrainz: false,
+            lastFm: false,
+            recommender: false,
+          },
           features: allFeatures,
         },
         sessionSeed: 42,
@@ -159,7 +163,11 @@ describe("least played albums section", () => {
         genres,
         availability: {
           capabilities: getCapabilities(serverType),
-          integrations: { listenBrainz: false, lastFm: false },
+          integrations: {
+            listenBrainz: false,
+            lastFm: false,
+            recommender: false,
+          },
           features: allFeatures,
         },
         sessionSeed: 42,
@@ -286,6 +294,7 @@ describe("integration-gated sections", () => {
     expect(disconnected).toEqual(
       connected.filter(
         (id) =>
+          id !== "wave" &&
           id !== "listenBrainzCreatedForYou" &&
           id !== "lastFmBecauseYouListened",
       ),
@@ -365,7 +374,7 @@ describe("isHomeSectionAvailable", () => {
     expect(
       isHomeSectionAvailable(entry, {
         capabilities,
-        integrations: { listenBrainz: true, lastFm: true },
+        integrations: { listenBrainz: true, lastFm: true, recommender: true },
         features: allFeatures,
       }),
     ).toBe(expected);
@@ -509,7 +518,7 @@ describe("buildHomeFeed section order", () => {
     const ids = build([], true, ["notARealSection", "starred"]).map(
       (s) => s.id,
     );
-    expect(ids[0]).toBe("starred");
+    expect(ids.slice(0, 2)).toEqual(["wave", "starred"]);
     expect(sorted(ids)).toEqual(sorted(build().map((s) => s.id)));
   });
 });
@@ -527,11 +536,11 @@ describe("orderHomeSectionEntries", () => {
     const keys = orderHomeSectionEntries(entries, ["starred", "podcasts"]).map(
       (e) => e.key,
     );
-    expect(keys.slice(0, 2)).toEqual(["starred", "podcasts"]);
-    expect(keys.slice(2)).toEqual(
+    expect(keys.slice(0, 3)).toEqual(["wave", "starred", "podcasts"]);
+    expect(keys.slice(3)).toEqual(
       entries
         .map((e) => e.key)
-        .filter((key) => key !== "starred" && key !== "podcasts"),
+        .filter((key) => !["wave", "starred", "podcasts"].includes(key)),
     );
   });
 });
@@ -630,5 +639,24 @@ describe("albumsInYearRange", () => {
 
   it("passes undefined through", () => {
     expect(albumsInYearRange(undefined, 1990, 1999)).toBeUndefined();
+  });
+});
+
+describe("the wave section", () => {
+  const ids = (sections: { id: string }[]) => sections.map(({ id }) => id);
+
+  it("leads the feed, saved orders from before it included", () => {
+    expect(ids(build())[0]).toBe("wave");
+    expect(
+      ids(build([], true, ["starred", "recentPlays"])).slice(0, 3),
+    ).toEqual(["wave", "starred", "recentPlays"]);
+    expect(
+      ids(build([], true, ["starred", "wave", "recentPlays"])).slice(0, 2),
+    ).toEqual(["starred", "wave"]);
+  });
+
+  it("can be hidden, and needs the service connected", () => {
+    expect(ids(build(["wave"]))).not.toContain("wave");
+    expect(ids(build([], false))).not.toContain("wave");
   });
 });

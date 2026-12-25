@@ -5,6 +5,10 @@ let mockSettings = {
 };
 let mockRecentPlays: { id: string; type: string; title: string }[] = [];
 
+let mockWaveConnected = false;
+jest.mock("@/stores/recommender", () => ({
+  useRecommenderBase: { getState: () => ({ isConnected: mockWaveConnected }) },
+}));
 jest.mock("@/config/storage", () => ({
   createDynamicScopedStorage: () => ({
     getItem: () => null,
@@ -53,6 +57,7 @@ jest.mock("@/services/carAuto/providers/shared", () => ({
 }));
 
 import {
+  homeListing,
   libraryListing,
   recentListing,
   rootListing,
@@ -68,6 +73,13 @@ beforeEach(() => {
     libraryEntries: ["playlists", "radio", "podcasts", "audiobooks"],
   };
   mockRecentPlays = [];
+});
+
+it("puts the wave first on the car's home once the service is connected", () => {
+  Object.assign(mockSettings, { homeRows: ["newest"] });
+  expect(ids(homeListing())).toEqual(["row:newest"]);
+  mockWaveConnected = true;
+  expect(ids(homeListing())).toEqual(["wave:mine", "row:newest"]);
 });
 
 describe("car sections and turned-off features", () => {

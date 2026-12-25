@@ -1,5 +1,5 @@
 // The seam between the player and whatever tops the playing queue up from
-// outside (services/recommender/topUp.ts). The player asks the feed; the feed
+// outside (services/recommender). The player asks the feeds; a feed
 // tells the player when the wait at the end of the queue is over.
 type QueueFeed = {
   // The feed looks after this queue, so similar tracks stay out of it.
@@ -8,15 +8,16 @@ type QueueFeed = {
   isExpectingTracks: () => boolean;
 };
 
-let feed: QueueFeed | null = null;
+const feeds: QueueFeed[] = [];
 let settleWait: (() => void) | null = null;
 
 export function registerQueueFeed(next: QueueFeed) {
-  feed = next;
+  feeds.push(next);
 }
 
-export const feedOwnsQueue = () => feed?.ownsQueue() ?? false;
-export const feedExpectsTracks = () => feed?.isExpectingTracks() ?? false;
+export const feedOwnsQueue = () => feeds.some((feed) => feed.ownsQueue());
+export const feedExpectsTracks = () =>
+  feeds.some((feed) => feed.isExpectingTracks());
 
 export function onQueueFeedSettled(handler: () => void) {
   settleWait = handler;

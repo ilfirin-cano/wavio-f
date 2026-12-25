@@ -22,6 +22,7 @@ import useOfflineMutations from "@/stores/offlineMutations";
 import usePlaylists from "@/stores/playlists";
 import useQueue from "@/stores/queue";
 import useRecentPlays from "@/stores/recentPlays";
+import { useRecommenderBase } from "@/stores/recommender";
 
 // Startup work that app/_layout.tsx and app/(app)/_layout.tsx normally own, in a
 // form a headless boot can run too. Android Auto binds the media service without
@@ -83,6 +84,7 @@ export function hydratePlaybackStores(): Promise<void> {
     // A play from the car filters hidden tracks; an unhydrated store would
     // let them all through.
     Promise.resolve(useHiddenTracks.persist.rehydrate()),
+    Promise.resolve(useRecommenderBase.persist.rehydrate()),
     Promise.resolve(useQueue.persist.rehydrate()),
     // A playlist played in the car is stamped here; writing into an
     // unhydrated store would overwrite the scope's playlist settings.

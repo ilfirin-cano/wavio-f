@@ -21,10 +21,17 @@ export type WaveSource =
   | "listenbrainz"
   | "youtube";
 
+export type WaveAbout =
+  | { kind: "track"; artist: string; title: string }
+  | { kind: "artist"; artist: string }
+  | { kind: "starred" };
+
 export type WaveOrder = {
   limit?: number;
   level?: WaveLevel;
   source?: WaveSource;
+  // Without it the order is for the listener's own wave.
+  about?: WaveAbout;
 };
 
 export type PortionOrdered = {

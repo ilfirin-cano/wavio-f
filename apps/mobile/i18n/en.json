@@ -279,6 +279,7 @@
 				}
 			},
 			"carAuto": {
+				"wave": "My Wave",
 				"unknownTitle": "Unknown title",
 				"songCount_one": "{{count}} song",
 				"songCount_other": "{{count}} songs",
@@ -453,6 +454,26 @@
 				"favoriteErrorMessage": "An error occurred while adding artist to favorites",
 				"unfavoriteSuccessMessage": "Artist successfully removed from favorites",
 				"unfavoriteErrorMessage": "An error occurred while removing the artist from favorites"
+			},
+			"wave": {
+				"title": "My Wave",
+				"newTracks_one": "{{count}} new track",
+				"newTracks_other": "{{count}} new tracks",
+				"playing": "Playing",
+				"preparing": "Looking for new tracks…",
+				"loading": "Loading…",
+				"empty": "Tap to find new tracks",
+				"unreachable": "service can't be reached",
+				"paused": "search is stopped on the service",
+				"slskd": "the service has no connection to slskd",
+				"aboutTrack": "Wave from this track",
+				"aboutArtist": "Wave from this artist",
+				"aboutFavorites": "Wave from favorites",
+				"requested": {
+					"track": "Wave by track",
+					"artist": "Wave by artist",
+					"starred": "Wave by favorites"
+				}
 			},
 			"mixes": {
 				"createArtistMix": "Create artist mix",
@@ -2641,7 +2662,11 @@
 					"allTracksHidden": "Every song here is hidden or by an artist you chose not to play.",
 					"trackHidden": "This song is hidden or by an artist you chose not to play.",
 					"shuffleLibraryFailed": "Couldn't shuffle your library. Check your connection, or download some music to shuffle offline.",
-					"shuffleLibraryAllUnrecommended": "Every song the shuffle picked is one you chose not to have recommended."
+					"shuffleLibraryAllUnrecommended": "Every song the shuffle picked is one you chose not to have recommended.",
+					"wavePreparing": "Looking for new tracks. The wave starts once the first one is downloaded, usually within a few minutes.",
+					"waveNothingFound": "The recommendation service didn't find anything new to play. Try again a little later.",
+					"waveFailed": "Couldn't start the wave. Check the connection to your music server and the recommendation service.",
+					"waveNotConnected": "Connect the recommendation service first: Settings → Integrations → Recommendation service."
 				},
 				"original": "Original",
 				"playingFrom": {
@@ -2658,6 +2683,7 @@
 					"listenbrainz": "Playing from ListenBrainz",
 					"mix": "Playing from mix",
 					"shuffleLibrary": "Playing from your library",
+					"wave": "Playing from wave",
 					"albumList": "Playing from albums",
 					"playlistList": "Playing from playlists"
 				},

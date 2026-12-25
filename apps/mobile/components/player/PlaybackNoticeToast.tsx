@@ -23,9 +23,16 @@ const NOTICE_KEY: Record<PlaybackNoticeCode, string> = {
   SHUFFLE_LIBRARY_FAILED: "app.player.notices.shuffleLibraryFailed",
   SHUFFLE_LIBRARY_ALL_UNRECOMMENDED:
     "app.player.notices.shuffleLibraryAllUnrecommended",
+  WAVE_PREPARING: "app.player.notices.wavePreparing",
+  WAVE_NOTHING_FOUND: "app.player.notices.waveNothingFound",
+  WAVE_FAILED: "app.player.notices.waveFailed",
+  WAVE_NOT_CONNECTED: "app.player.notices.waveNotConnected",
 };
 
-const INFO_NOTICES = new Set<PlaybackNoticeCode>(["REMOTE_RELAY_FALLBACK"]);
+const INFO_NOTICES = new Set<PlaybackNoticeCode>([
+  "REMOTE_RELAY_FALLBACK",
+  "WAVE_PREPARING",
+]);
 
 export default function PlaybackNoticeToast() {
   const { t } = useTranslation();

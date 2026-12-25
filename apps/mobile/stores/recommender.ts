@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createDynamicScopedStorage } from "@/config/storage";
 import type { RecommenderFeed } from "@/services/recommender/feeds";
+import type { WaveAbout } from "@/services/recommender/types";
 import { currentAuthScope } from "@/stores/auth";
 import createSelectors from "@/utils/createSelectors";
 
@@ -23,6 +24,16 @@ export type PortionReport = {
   problem: string | null;
 };
 
+// The listener's own wave, or one around a track, an artist or the favorites.
+export type WaveKind = "wave" | "request";
+
+// The last requested wave. The service keeps only one of them.
+export type RequestWave = {
+  portionId: string;
+  kind: WaveAbout["kind"];
+  label: string;
+};
+
 // Connection to the self-hosted recommendation service, per (server, user): it
 // downloads into the library of one music server.
 interface RecommenderStore {
@@ -35,6 +46,11 @@ interface RecommenderStore {
   // so tracks that got ready while the app was closed are still picked up.
   openPortions: Record<string, OpenPortion>;
   report: PortionReport | null;
+  requestWave: RequestWave | null;
+  // The wave being waited for, with nothing to play yet. Not persisted.
+  preparing: WaveKind | null;
+  setRequestWave: (wave: RequestWave) => void;
+  setPreparing: (preparing: WaveKind | null) => void;
   setReport: (report: PortionReport | null) => void;
   setConfig: (config: { serverUrl: string; apiKey: string }) => void;
   setConnected: (connected: boolean) => void;
@@ -55,6 +71,8 @@ const initialState = {
   linkedPlaylists: {} as Record<string, RecommenderFeed>,
   openPortions: {} as Record<string, OpenPortion>,
   report: null as PortionReport | null,
+  requestWave: null as RequestWave | null,
+  preparing: null as WaveKind | null,
 };
 
 const without = <T>(record: Record<string, T>, id: string) => {
@@ -82,6 +100,12 @@ const useRecommenderBase = create<RecommenderStore>()(
         set(() => ({ ...initialState }));
       },
 
+      setRequestWave: (requestWave) => {
+        set({ requestWave });
+      },
+      setPreparing: (preparing) => {
+        set({ preparing });
+      },
       setReport: (report) => {
         set({ report });
       },
@@ -91,6 +115,7 @@ const useRecommenderBase = create<RecommenderStore>()(
           serverUrl,
           apiKey,
           openPortions: serverUrl === state.serverUrl ? state.openPortions : {},
+          requestWave: serverUrl === state.serverUrl ? state.requestWave : null,
         }));
       },
       setConnected: (isConnected) => {
@@ -172,6 +197,7 @@ const useRecommenderBase = create<RecommenderStore>()(
           apiKey: "",
           isConnected: false,
           openPortions: {},
+          requestWave: null,
           report: null,
         });
       },
@@ -188,6 +214,7 @@ const useRecommenderBase = create<RecommenderStore>()(
         isConnected: state.isConnected,
         linkedPlaylists: state.linkedPlaylists,
         openPortions: state.openPortions,
+        requestWave: state.requestWave,
       }),
     },
   ),

@@ -4,6 +4,7 @@ import { useEnabledFeatures } from "@/services/features";
 import { hasLastFmCredentials } from "@/services/lastFm/config";
 import useLastFm from "@/stores/lastFm";
 import useListenBrainz from "@/stores/listenBrainz";
+import useRecommender from "@/stores/recommender";
 import type { HomeSectionAvailability } from "@/utils/homeFeed";
 
 /**
@@ -27,10 +28,16 @@ export function useHomeSectionAvailability(): HomeSectionAvailability {
   const lastFm =
     !!lastFmUserName && lastFmSessionKey.length > 0 && hasLastFmCredentials();
 
+  const recommender = useRecommender((store) => store.isConnected);
+
   const features = useEnabledFeatures();
 
   return useMemo(
-    () => ({ capabilities, integrations: { listenBrainz, lastFm }, features }),
-    [capabilities, listenBrainz, lastFm, features],
+    () => ({
+      capabilities,
+      integrations: { listenBrainz, lastFm, recommender },
+      features,
+    }),
+    [capabilities, listenBrainz, lastFm, recommender, features],
   );
 }

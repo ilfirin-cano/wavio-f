@@ -6,6 +6,7 @@ import type { AppFeature } from "@/stores/app";
 import { mulberry32, shuffle } from "@/utils/shuffle";
 
 export type HomeSectionDescriptor =
+  | { id: string; kind: "wave" }
   | { id: string; kind: "recentPlays" }
   | { id: string; kind: "nowPlaying" }
   | {
@@ -56,13 +57,18 @@ export type HomeSectionDescriptor =
  * question: capabilities describe what the music server can do, integrations
  * whether the user has connected something else entirely.
  */
-export type HomeSectionIntegration = "listenBrainz" | "lastFm";
+export type HomeSectionIntegration = "listenBrainz" | "lastFm" | "recommender";
 
 // One entry per user-toggleable section, in feed order. `key` is the stable
 // value persisted in stores/app.ts hiddenHomeSections; dynamic kinds
 // (moreFromArtist, songsByGenre, albumsByGenre, albumsByDecade) share one key
 // across their instances.
 const HOME_SECTION_CATALOG_ENTRIES = [
+  {
+    key: "wave",
+    labelKey: "app.wave.title",
+    integration: "recommender",
+  },
   {
     key: "recentPlays",
     labelKey: "app.settings.displaySettings.homeSections.recentPlays",
@@ -198,6 +204,11 @@ function dedupe(keys: readonly string[]): string[] {
   return [...new Set(keys)];
 }
 
+// An order saved before the wave existed doesn't name it. Unlike other new
+// sections it then leads, as it does by default, rather than going last.
+const withWaveFirst = (order: readonly string[]): readonly string[] =>
+  order.length === 0 || order.includes("wave") ? order : ["wave", ...order];
+
 /**
  * Orders catalog entries (what the settings sheet lists) by a saved key order.
  *
@@ -209,7 +220,7 @@ export function orderHomeSectionEntries(
   order: readonly string[],
 ): HomeSectionCatalogEntry[] {
   if (order.length === 0) return [...entries];
-  const rank = new Map(order.map((key, index) => [key, index]));
+  const rank = new Map(withWaveFirst(order).map((key, index) => [key, index]));
   return [...entries].sort(
     (a, b) =>
       (rank.get(a.key) ?? Number.MAX_SAFE_INTEGER) -
@@ -246,7 +257,7 @@ export function orderHomeSections(
 
   const ordered: HomeSectionDescriptor[] = [];
   const placed = new Set<string>();
-  for (const key of order) {
+  for (const key of withWaveFirst(order)) {
     if (placed.has(key)) continue;
     const bucket = buckets.get(key);
     if (!bucket) continue;
@@ -280,7 +291,8 @@ export function reorderHomeSectionKeys(
   const moved = visibleKeys[fromIndex];
   if (moved === undefined) return [...stored];
 
-  const base = dedupe(stored.length ? stored : HOME_SECTION_CATALOG_KEYS);
+  const saved = visibleKeys.includes("wave") ? withWaveFirst(stored) : stored;
+  const base = dedupe(saved.length ? saved : HOME_SECTION_CATALOG_KEYS);
   for (const key of visibleKeys) {
     if (!base.includes(key)) base.push(key);
   }
@@ -375,6 +387,7 @@ export function buildHomeFeed({
 
   const sections: HomeSectionDescriptor[] = [];
 
+  sections.push({ id: "wave", kind: "wave" });
   sections.push({ id: "recentPlays", kind: "recentPlays" });
   sections.push({
     id: "albumList:recent",

@@ -10,6 +10,12 @@ jest.mock("@/services/shuffleLibrary", () => ({
   shuffleLibraryWhenReady: () => mockShuffleLibraryWhenReady(),
 }));
 
+const mockPlayMyWaveWhenReady = jest.fn();
+
+jest.mock("@/services/recommender/playWave", () => ({
+  playMyWaveWhenReady: () => mockPlayMyWaveWhenReady(),
+}));
+
 import { redirectSystemPath } from "@/app/+native-intent";
 import { consumePendingHref } from "@/utils/navigation";
 
@@ -28,6 +34,13 @@ describe("redirectSystemPath", () => {
       redirectSystemPath({ path: "/shortcuts/shuffle", initial: false }),
     ).toBeNull();
     expect(mockShuffleLibraryWhenReady).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts the wave", () => {
+    expect(
+      redirectSystemPath({ path: "wavio://shortcuts/wave", initial: true }),
+    ).toBe("/");
+    expect(mockPlayMyWaveWhenReady).toHaveBeenCalledTimes(1);
   });
 
   it("doesn't shuffle or park anything when signed out", () => {

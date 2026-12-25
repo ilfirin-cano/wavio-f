@@ -19,6 +19,7 @@ const LOCALE_QUALIFIERS = {
 // Reuses the labels already shown on the tab bar and in the drawer, so the
 // launcher menu reads exactly like the app it opens.
 const LABEL_KEYS = {
+  wave: ["app", "wave", "title"],
   shuffle: ["app", "home", "shuffleLibrary"],
   search: ["app", "search", "title"],
   library: ["app", "library", "title"],
@@ -29,6 +30,7 @@ const LABEL_KEYS = {
 // routes. Keeping the indirection means a route move is a TS edit, not a
 // prebuild.
 const SHORTCUTS = [
+  { id: "wave", uri: "wavio://shortcuts/wave" },
   { id: "shuffle", uri: "wavio://shortcuts/shuffle" },
   { id: "search", uri: "wavio://shortcuts/search" },
   { id: "library", uri: "wavio://shortcuts/library" },
@@ -37,13 +39,14 @@ const SHORTCUTS = [
 
 // ---------- res/drawable ----------
 
-// Lucide paths (search, library, list-music), scaled into the adaptive-icon safe
+// Lucide paths (audio-lines, search, library, list-music), scaled into the adaptive-icon safe
 // zone: 24 * 2.2 = 52.8 centred in the 108 viewport, comfortably inside the 66
 // safe circle. Circles become arcs since vector drawables have no circle tag.
 // An object entry is drawn in its own nested group: shuffle is the in-app
 // play-with-shuffle-badge icon, a filled play with a small shuffle on a disc
 // in the bottom-right corner.
 const GLYPHS = {
+  wave: ["M2 10v3", "M6 6v11", "M10 3v18", "M14 8v7", "M18 5v13", "M22 10v3"],
   shuffle: [
     {
       d: "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z",

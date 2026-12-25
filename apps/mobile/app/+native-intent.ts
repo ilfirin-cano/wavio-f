@@ -21,8 +21,14 @@ const startShuffleLibrary = () =>
     require("@/services/shuffleLibrary") as typeof import("@/services/shuffleLibrary")
   ).shuffleLibraryWhenReady();
 
+const startMyWave = () =>
+  (
+    require("@/services/recommender/playWave") as typeof import("@/services/recommender/playWave")
+  ).playMyWaveWhenReady();
+
 const SHORTCUT_ACTIONS: Record<string, () => void> = {
   shuffle: startShuffleLibrary,
+  wave: startMyWave,
 };
 
 // Cold start hands us the whole URL ("wavio://shortcuts/queue"); a tap while the

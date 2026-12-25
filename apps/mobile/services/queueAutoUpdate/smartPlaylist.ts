@@ -82,7 +82,7 @@ async function isSmart(playlist: PlaylistWithSongs): Promise<boolean> {
   }
 }
 
-function inPlaylistOrder(id: string, entries: Child[]): Child[] {
+export function inPlaylistOrder(id: string, entries: Child[]): Child[] {
   const { getPlaylistSort, getPlaylistTrackOrder } = usePlaylists.getState();
   const fields = availableSortFields(
     entries,

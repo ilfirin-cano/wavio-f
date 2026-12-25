@@ -2,6 +2,7 @@ import type { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import ArrowDown from "lucide-react-native/icons/arrow-down";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
+import AudioWaveform from "lucide-react-native/icons/audio-waveform";
 import Search from "lucide-react-native/icons/search";
 import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -37,16 +38,19 @@ import { VStack } from "@/components/ui/vstack";
 import { useStarred2 } from "@/hooks/backend/useLists";
 import { useHasPlayableTracks, useOfflineModeEnabled } from "@/hooks/offline";
 import { useIsPlaying, usePlayingTrack } from "@/hooks/player";
+import { useIsOnline } from "@/hooks/useIsOnline";
 import { useScreenBottomPadding } from "@/hooks/useScreenBottomPadding";
 import { useSourceShuffle } from "@/hooks/useSourceShuffle";
 import { useTrackListPress } from "@/hooks/useTrackListPress";
 import { useTrackSort } from "@/hooks/useTrackSort";
 import type { Child } from "@/services/openSubsonic/types";
 import { playTracks, togglePlayPause } from "@/services/player";
+import { startRequestWave } from "@/services/recommender/playWave";
 import useApp from "@/stores/app";
 import { useCurrentMusicFolderIds } from "@/stores/musicFolders";
 import type { QueueSource } from "@/stores/queue";
 import useRecentPlays from "@/stores/recentPlays";
+import useRecommender from "@/stores/recommender";
 import { FAVORITES_QUEUE_SOURCE_ID } from "@/utils/activeRecentPlay";
 import { childToTrack } from "@/utils/childToTrack";
 import { loadingData } from "@/utils/loadingData";
@@ -57,6 +61,8 @@ const SKELETON_DATA = loadingData(16);
 const EMPTY_DATA: Child[] = [];
 
 export default function FavoritesScreen() {
+  const waveAvailable = useRecommender((store) => store.isConnected);
+  const isOnline = useIsOnline();
   const [white, black] = Uniwind.getCSSVariable([
     "--color-white",
     "--color-black",
@@ -223,6 +229,26 @@ export default function FavoritesScreen() {
                   </Text>
                 </HStack>
               </FadeOutScaleDown>
+              {waveAvailable && (
+                <FadeOutScaleDown
+                  testID="favorites-wave-button"
+                  className="mb-4"
+                  disabled={!isOnline || !starredData?.starred2.song?.length}
+                  onPress={() =>
+                    void startRequestWave(
+                      { kind: "starred" },
+                      t("app.wave.requested.starred"),
+                    )
+                  }
+                >
+                  <HStack className="items-center gap-x-4">
+                    <AudioWaveform size={24} color={white} />
+                    <Text className="text-white">
+                      {t("app.wave.aboutFavorites")}
+                    </Text>
+                  </HStack>
+                </FadeOutScaleDown>
+              )}
               {error && <ErrorDisplay error={error} />}
             </VStack>
           </>

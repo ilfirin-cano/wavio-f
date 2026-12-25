@@ -7,6 +7,7 @@ import { File, Paths } from "expo-file-system";
 import * as MediaLibrary from "expo-media-library";
 import { useRouter } from "expo-router";
 import AudioLines from "lucide-react-native/icons/audio-lines";
+import AudioWaveform from "lucide-react-native/icons/audio-waveform";
 import BookHeadphones from "lucide-react-native/icons/book-headphones";
 import BookmarkPlus from "lucide-react-native/icons/bookmark-plus";
 import CircleMinus from "lucide-react-native/icons/circle-minus";
@@ -85,6 +86,7 @@ import {
   unrecommendTrack,
 } from "@/services/hiddenTracks";
 import { getCurrentTime } from "@/services/player";
+import { startRequestWave } from "@/services/recommender/playWave";
 import { saveTrackToDevice } from "@/services/saveTrackToDevice";
 import useApp, { PODCAST_PLAYBACK_RATES } from "@/stores/app";
 import useAudioMuse, {
@@ -94,6 +96,7 @@ import useAudioMuse, {
 import useBookmarks from "@/stores/bookmarks";
 import usePodcasts from "@/stores/podcasts";
 import useQueue, { type QueueTrack } from "@/stores/queue";
+import useRecommender from "@/stores/recommender";
 import { formatSeconds } from "@/utils/date";
 import { formatRichTextPlain } from "@/utils/formatRichText";
 import { logError } from "@/utils/log";
@@ -157,6 +160,7 @@ export default function PlayerSheets({
   const capabilities = useCapabilities();
   const isOnline = useIsOnline();
   const artwork = useTrackArtwork(playingTrack);
+  const waveAvailable = useRecommender((store) => store.isConnected);
   const audioMuseSimilarAvailable = useAudioMuse(selectSimilarTracksAvailable);
   const audioMuseSongPathAvailable = useAudioMuse(selectSongPathAvailable);
   const lyricsSource = useApp((s) => s.lyricsSource);
@@ -297,6 +301,16 @@ export default function PlayerSheets({
   };
 
   const handleCloseInfoModal = () => setShowInfoModal(false);
+
+  const handleWavePress = () => {
+    const { artist, title } = playingTrack ?? {};
+    if (!artist || !title) return;
+    actionsSheetRef.current?.dismiss();
+    void startRequestWave(
+      { kind: "track", artist, title },
+      `${artist} — ${title}`,
+    );
+  };
 
   const handleSimilarSongsPress = () => {
     if (!playingTrack) return;
@@ -905,6 +919,22 @@ export default function PlayerSheets({
                     </HStack>
                   </FadeOutScaleDown>
                 )}
+                {waveAvailable &&
+                  isLibraryTrack(playingTrack) &&
+                  !!playingTrack?.artist && (
+                    <FadeOutScaleDown
+                      testID="player-wave-button"
+                      onPress={handleWavePress}
+                      disabled={!isOnline}
+                    >
+                      <HStack className="items-center">
+                        <AudioWaveform size={24} color={gray200} />
+                        <Text className="ml-4 text-lg text-gray-200">
+                          {t("app.wave.aboutTrack")}
+                        </Text>
+                      </HStack>
+                    </FadeOutScaleDown>
+                  )}
                 {capabilities.similarSongs && (
                   <FadeOutScaleDown
                     onPress={handleSimilarSongsPress}

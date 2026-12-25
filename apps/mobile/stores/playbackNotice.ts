@@ -33,7 +33,15 @@ export type PlaybackNoticeCode =
   /** "Shuffle library" found nothing it could play. */
   | "SHUFFLE_LIBRARY_FAILED"
   /** Every song "Shuffle library" drew is one the user chose not to have recommended. */
-  | "SHUFFLE_LIBRARY_ALL_UNRECOMMENDED";
+  | "SHUFFLE_LIBRARY_ALL_UNRECOMMENDED"
+  /** A wave was ordered and starts once its first track is downloaded. */
+  | "WAVE_PREPARING"
+  /** The recommendation service found nothing to play for the wave. */
+  | "WAVE_NOTHING_FOUND"
+  /** The wave couldn't be played or ordered. */
+  | "WAVE_FAILED"
+  /** The recommendation service isn't set up on this device. */
+  | "WAVE_NOT_CONNECTED";
 
 export type PlaybackNoticeParams = Record<string, string>;
 

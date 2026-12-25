@@ -21,6 +21,9 @@ jest.mock("@/stores/queue", () => ({
   __esModule: true,
   default: { persist: { rehydrate: mockRehydrate("queue") } },
 }));
+jest.mock("@/stores/recommender", () => ({
+  useRecommenderBase: { persist: { rehydrate: mockRehydrate("recommender") } },
+}));
 jest.mock("@/stores/hiddenTracks", () => ({
   __esModule: true,
   default: { persist: { rehydrate: mockRehydrate("hiddenTracks") } },
@@ -163,6 +166,7 @@ describe("hydratePlaybackStores", () => {
       "playlists",
       "queue",
       "recentPlays",
+      "recommender",
       "scrobblerInit",
     ]);
   });

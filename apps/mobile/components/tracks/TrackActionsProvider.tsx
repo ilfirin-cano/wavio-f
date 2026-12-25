@@ -8,6 +8,7 @@ import * as MediaLibrary from "expo-media-library";
 import { useRouter } from "expo-router";
 import ArrowDown from "lucide-react-native/icons/arrow-down";
 import AudioLines from "lucide-react-native/icons/audio-lines";
+import AudioWaveform from "lucide-react-native/icons/audio-waveform";
 import PlusCircle from "lucide-react-native/icons/circle-plus";
 import CircleX from "lucide-react-native/icons/circle-x";
 import ClipboardIcon from "lucide-react-native/icons/clipboard";
@@ -125,6 +126,7 @@ import {
 import { isPermanentWriteRefusal } from "@/services/notFound";
 import { offlineDownloadService } from "@/services/offline";
 import type { Child, PlaylistWithSongs } from "@/services/openSubsonic/types";
+import { startRequestWave } from "@/services/recommender/playWave";
 import { saveTrackToDevice } from "@/services/saveTrackToDevice";
 import useAudioMuse, {
   selectSimilarTracksAvailable,
@@ -133,6 +135,7 @@ import useAudioMuse, {
 import usePlaylistsStore from "@/stores/playlists";
 import usePlaylistTargets from "@/stores/playlistTargets";
 import useQueue, { type QueueTrack, upcomingIndicesOf } from "@/stores/queue";
+import useRecommender from "@/stores/recommender";
 import useTrackSelection from "@/stores/trackSelection";
 import { ARTWORK_THUMB_SIZE, artworkUrl } from "@/utils/artwork";
 import { childToTrack } from "@/utils/childToTrack";
@@ -207,6 +210,7 @@ export function TrackActionsProvider({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const capabilities = useCapabilities();
   const isOnline = useIsOnline();
+  const waveAvailable = useRecommender((store) => store.isConnected);
   const audioMuseSimilarAvailable = useAudioMuse(selectSimilarTracksAvailable);
   const audioMuseSongPathAvailable = useAudioMuse(selectSongPathAvailable);
   const [permissionResponse, requestPermission] = MediaLibrary.usePermissions();
@@ -776,6 +780,16 @@ export function TrackActionsProvider({ children }: { children: ReactNode }) {
       kind: "tracks",
       tracks: [{ id: track.id, title: track.title, albumId: track.albumId }],
     });
+  };
+
+  const handleWavePress = () => {
+    const { artist, title } = track ?? {};
+    if (!artist || !title) return;
+    closeMenu();
+    void startRequestWave(
+      { kind: "track", artist, title },
+      `${artist} — ${title}`,
+    );
   };
 
   const handleSimilarSongsPress = () => {
@@ -1460,6 +1474,20 @@ export function TrackActionsProvider({ children }: { children: ReactNode }) {
                               </Text>
                             )}
                           </HStack>
+                        </HStack>
+                      </FadeOutScaleDown>
+                    )}
+                    {waveAvailable && !!track?.artist && (
+                      <FadeOutScaleDown
+                        testID="track-wave-button"
+                        onPress={handleWavePress}
+                        disabled={!isOnline}
+                      >
+                        <HStack className="items-center">
+                          <AudioWaveform size={24} color={gray200} />
+                          <Text className="ml-4 text-lg text-gray-200">
+                            {t("app.wave.aboutTrack")}
+                          </Text>
                         </HStack>
                       </FadeOutScaleDown>
                     )}

@@ -8,6 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
+import AudioWaveform from "lucide-react-native/icons/audio-waveform";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Disc3 from "lucide-react-native/icons/disc-3";
 import EllipsisVertical from "lucide-react-native/icons/ellipsis-vertical";
@@ -111,10 +112,12 @@ import {
 import { ARTIST_SCREEN_SIMILAR_PARAMS } from "@/services/mixes/artistMix";
 import type { AlbumID3 } from "@/services/openSubsonic/types";
 import { playTracks, togglePlayPause } from "@/services/player";
+import { startRequestWave } from "@/services/recommender/playWave";
 import useApp from "@/stores/app";
 import { useCurrentMusicFolderIds } from "@/stores/musicFolders";
 import useQueue, { type QueueSource } from "@/stores/queue";
 import useRecentPlays from "@/stores/recentPlays";
+import useRecommender from "@/stores/recommender";
 import { ARTWORK_THUMB_SIZE, artworkUrl } from "@/utils/artwork";
 import { childToTrack } from "@/utils/childToTrack";
 import { loadingData } from "@/utils/loadingData";
@@ -149,6 +152,7 @@ export default function ArtistDetail() {
   const topSongsHeight = useSharedValue<number>(TOP_SONGS_COLLAPSED_HEIGHT);
   const topSongsOverlayOpacity = useSharedValue<number>(1);
   const toast = useToast();
+  const waveAvailable = useRecommender((store) => store.isConnected);
   const insets = useSafeAreaInsets();
   const screenBottomPadding = useScreenBottomPadding();
   const bottomSheetModalRef = useRef<BottomSheetModal>(null);
@@ -570,6 +574,13 @@ export default function ArtistDetail() {
         mbid: data.artist.musicBrainzId,
       },
     });
+  };
+
+  const handleWavePress = () => {
+    const name = data?.artist?.name;
+    if (!name) return;
+    bottomSheetModalRef.current?.dismiss();
+    void startRequestWave({ kind: "artist", artist: name }, name);
   };
 
   const handleRatingPress = () => {
@@ -1145,6 +1156,20 @@ export default function ArtistDetail() {
               </VStack>
             </HStack>
             <VStack className="mt-6 gap-y-8">
+              {waveAvailable && !!data?.artist?.name && (
+                <FadeOutScaleDown
+                  testID="artist-wave-button"
+                  onPress={handleWavePress}
+                  disabled={!isOnline || isArtistBlocked}
+                >
+                  <HStack className="items-center">
+                    <AudioWaveform size={24} color={gray200} />
+                    <Text className="ml-4 text-lg text-gray-200">
+                      {t("app.wave.aboutArtist")}
+                    </Text>
+                  </HStack>
+                </FadeOutScaleDown>
+              )}
               {data?.artist?.id && (
                 <FadeOutScaleDown
                   onPress={handleCreateMixPress}
