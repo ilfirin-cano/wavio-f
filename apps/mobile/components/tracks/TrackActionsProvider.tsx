@@ -790,6 +790,7 @@ export function TrackActionsProvider({ children }: { children: ReactNode }) {
       { kind: "track", artist, title },
       `${artist} — ${title}`,
     );
+    router.navigate("/wave");
   };
 
   const handleSimilarSongsPress = () => {

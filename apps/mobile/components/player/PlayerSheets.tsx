@@ -310,6 +310,7 @@ export default function PlayerSheets({
       { kind: "track", artist, title },
       `${artist} — ${title}`,
     );
+    router.replace("/wave");
   };
 
   const handleSimilarSongsPress = () => {

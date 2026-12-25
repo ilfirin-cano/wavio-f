@@ -469,6 +469,20 @@
 				"aboutTrack": "Wave from this track",
 				"aboutArtist": "Wave from this artist",
 				"aboutFavorites": "Wave from favorites",
+				"filling": "The first tracks are on their way. The wave starts by itself after the current track.",
+				"ordering": "Asking the service for tracks…",
+				"orderFailed": "The service couldn't be asked for this wave. Check the connection and try again.",
+				"nothingFound": "No tracks could be downloaded for this wave.",
+				"none": "Start a wave from the menu of a track or an artist.",
+				"progress": "{{ready}} of {{total}} ready",
+				"retry": "Try again",
+				"states": {
+					"waiting": "Waiting",
+					"searching": "Searching",
+					"downloading": "Downloading",
+					"downloadingPercent": "Downloading, {{percent}}%",
+					"indexing": "Downloaded, being added to the library"
+				},
 				"requested": {
 					"track": "Wave by track",
 					"artist": "Wave by artist",

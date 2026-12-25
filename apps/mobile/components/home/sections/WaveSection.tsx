@@ -2,14 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
 import AudioWaveform from "lucide-react-native/icons/audio-waveform";
-import Pause from "lucide-react-native/icons/pause";
-import Play from "lucide-react-native/icons/play";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
 import { Uniwind } from "uniwind";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
-import PlayingBars from "@/components/PlayingBars";
+import PlayPauseButton from "@/components/PlayPauseButton";
 import { Box } from "@/components/ui/box";
 import { Heading } from "@/components/ui/heading";
 import { HStack } from "@/components/ui/hstack";
@@ -41,9 +40,10 @@ const STATUS_STALE_MS = 60_000;
 function MyWaveCard() {
   const { t } = useTranslation();
   const router = useRouter();
-  const [emerald500, emerald900] = Uniwind.getCSSVariable([
+  const [emerald500, emerald900, white] = Uniwind.getCSSVariable([
     "--color-emerald-500",
     "--color-emerald-900",
+    "--color-white",
   ]) as string[];
   const isOnline = useIsOnline();
   const linkedPlaylists = useRecommender((store) => store.linkedPlaylists);
@@ -129,47 +129,65 @@ function MyWaveCard() {
           ? t("app.wave.slskd")
           : null;
 
-  const handlePress = () => {
+  const handlePlay = () => {
     setStarting(true);
     void playMyWave().finally(() => setStarting(false));
   };
-  const handleLongPress = () => {
+  // Before the first wave there is no playlist to open yet.
+  const handleOpen = () => {
     if (playlistId) router.navigate(`/playlists/${playlistId}`);
+    else handlePlay();
   };
 
   return (
-    <FadeOutScaleDown
-      testID="home-my-wave"
-      onPress={handlePress}
-      onLongPress={handleLongPress}
+    <LinearGradient
+      colors={[emerald500, emerald900]}
+      start={ART_GRADIENT_START}
+      end={ART_GRADIENT_END}
+      style={{ borderRadius: 12, overflow: "hidden" }}
     >
-      <LinearGradient
-        colors={[emerald500, emerald900]}
-        start={ART_GRADIENT_START}
-        end={ART_GRADIENT_END}
-        style={{ borderRadius: 12, overflow: "hidden" }}
-      >
-        <HStack className="items-center px-5 py-6 gap-x-4">
-          <VStack className="flex-1">
-            <Heading size="xl" className="text-white" numberOfLines={1}>
-              {WAVE_NAME}
-            </Heading>
+      <HStack className="items-center">
+        <FadeOutScaleDown
+          testID="home-my-wave"
+          className="flex-1"
+          onPress={handleOpen}
+        >
+          <VStack className="pl-5 py-6">
+            <HStack className="items-center gap-x-1">
+              <Heading
+                size="xl"
+                className="text-white shrink"
+                numberOfLines={1}
+              >
+                {WAVE_NAME}
+              </Heading>
+              {playlistId && <ChevronRight size={22} color={white} />}
+            </HStack>
             <Text className="text-white" numberOfLines={2}>
               {problem ? `${state} · ${problem}` : state}
             </Text>
           </VStack>
-          <Box className="w-14 h-14 rounded-full bg-white items-center justify-center">
-            {starting || (preparing && !isPlaying) ? (
+        </FadeOutScaleDown>
+        <Box className="px-5">
+          {starting || (preparing && !isPlaying) ? (
+            <Box className="w-14 h-14 rounded-full bg-white items-center justify-center">
               <ActivityIndicator size="small" color={emerald900} />
-            ) : isPlaying ? (
-              <Pause size={26} color={emerald900} fill={emerald900} />
-            ) : (
-              <Play size={26} color={emerald900} fill={emerald900} />
-            )}
-          </Box>
-        </HStack>
-      </LinearGradient>
-    </FadeOutScaleDown>
+            </Box>
+          ) : (
+            <PlayPauseButton
+              testID="home-my-wave-play"
+              isPlaying={isPlaying}
+              onPress={handlePlay}
+              size={56}
+              iconSize={26}
+              color={emerald900}
+              className="bg-white"
+              hitSlop={12}
+            />
+          )}
+        </Box>
+      </HStack>
+    </LinearGradient>
   );
 }
 
@@ -191,31 +209,46 @@ function RequestWaveCard() {
   if (!wave) return null;
 
   return (
-    <FadeOutScaleDown
-      testID="home-request-wave"
-      onPress={() => playRequestWave(wave)}
-    >
-      <HStack className="items-center rounded-md bg-primary-500 px-4 py-3 gap-x-4">
-        <AudioWaveform size={24} color={isCurrent ? emerald500 : white} />
-        <VStack className="flex-1">
-          <Text className="text-white font-bold" numberOfLines={1}>
-            {wave.kind === "starred"
-              ? t("app.wave.requested.starred")
-              : wave.label}
-          </Text>
-          <Text className="text-primary-100 text-sm" numberOfLines={1}>
-            {preparing
-              ? t("app.wave.preparing")
-              : t(`app.wave.requested.${wave.kind}`)}
-          </Text>
-        </VStack>
+    <HStack className="items-center rounded-md bg-primary-500 overflow-hidden">
+      <FadeOutScaleDown
+        testID="home-request-wave"
+        className="flex-1"
+        href="/wave"
+      >
+        <HStack className="items-center pl-4 py-3 gap-x-4">
+          <AudioWaveform size={24} color={isCurrent ? emerald500 : white} />
+          <VStack className="flex-1">
+            <Text className="text-white font-bold" numberOfLines={1}>
+              {wave.kind === "starred"
+                ? t("app.wave.requested.starred")
+                : wave.label}
+            </Text>
+            <Text className="text-primary-100 text-sm" numberOfLines={1}>
+              {preparing
+                ? t("app.wave.preparing")
+                : t(`app.wave.requested.${wave.kind}`)}
+            </Text>
+          </VStack>
+        </HStack>
+      </FadeOutScaleDown>
+      <Box className="px-4">
         {preparing ? (
           <ActivityIndicator size="small" color={emerald500} />
         ) : (
-          isCurrent && <PlayingBars playing={isPlaying} />
+          <PlayPauseButton
+            testID="home-request-wave-play"
+            isPlaying={isCurrent && isPlaying}
+            onPress={() => playRequestWave(wave)}
+            size={40}
+            iconSize={20}
+            color={white}
+            className="bg-emerald-500"
+            hitSlop={12}
+            disabled={!wave.portionId}
+          />
         )}
-      </HStack>
-    </FadeOutScaleDown>
+      </Box>
+    </HStack>
   );
 }
 

@@ -345,7 +345,7 @@ export function playMyWaveWhenReady() {
   });
 }
 
-const requestSource = (wave: RequestWave): QueueSource => ({
+export const requestSource = (wave: RequestWave): QueueSource => ({
   type: "wave",
   id: wave.portionId,
   name: wave.label,
@@ -382,7 +382,13 @@ async function followRequest(active: Job, wave: RequestWave) {
   try {
     const outcome = await watchPortion(active, wave.portionId, async (p) => {
       const songs = await songsOf(p.items, handled);
-      if (songs.length === 0 || !isWanted(active)) return "continue";
+      if (!isWanted(active)) return "continue";
+      // One of its tracks was started from the wave's own screen.
+      if (!active.source && sameSource(playingSource(), source)) {
+        active.source = source;
+        useRecommenderBase.getState().setPreparing(null);
+      }
+      if (songs.length === 0) return "continue";
       if (active.source) {
         if (!sameSource(useQueue.getState().source, active.source)) {
           return "done";
@@ -422,6 +428,10 @@ export async function startRequestWave(
 ): Promise<boolean> {
   if (!readySetup()) return false;
   const active = beginJob("request");
+  // Shown right away, so there is a screen to watch it fill up on.
+  const { setRequestWave } = useRecommenderBase.getState();
+  const wave: RequestWave = { portionId: "", kind: about.kind, label, about };
+  setRequestWave(wave);
   try {
     const { id } = await orderWave({
       limit: PORTION_SIZE,
@@ -430,10 +440,9 @@ export async function startRequestWave(
       about,
     });
     if (!isWanted(active)) return false;
-    const wave: RequestWave = { portionId: id, kind: about.kind, label };
-    useRecommenderBase.getState().setRequestWave(wave);
-    raise("WAVE_PREPARING");
-    void followRequest(active, wave);
+    const ordered = { ...wave, portionId: id };
+    setRequestWave(ordered);
+    void followRequest(active, ordered);
     return true;
   } catch (error) {
     logError("[recommender] requested wave failed:", error);
@@ -446,10 +455,16 @@ export async function startRequestWave(
 // Goes back to the last requested wave.
 export function playRequestWave(wave: RequestWave) {
   if (toggled(isRequestWaveSource(playingSource(), wave))) return;
-  if (!readySetup() || job?.kind === "request") return;
+  if (!readySetup() || !wave.portionId || job?.kind === "request") return;
   const active = beginJob("request");
   active.replaceUntil = Date.now() + REPLACE_WITHIN_MS;
   void followRequest(active, wave);
+}
+
+// Keeps a wave growing whose track was started from its screen.
+export function keepRequestWaveGoing(wave: RequestWave) {
+  if (!wave.portionId || job?.kind === "request") return;
+  void followRequest(beginJob("request"), wave);
 }
 
 registerQueueFeed({

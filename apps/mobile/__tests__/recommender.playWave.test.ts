@@ -74,8 +74,10 @@ jest.mock("@/services/backgroundTimer", () => ({
 import { feedExpectsTracks } from "@/services/playback/queueFeed";
 import { fetchWave, orderWave } from "@/services/recommender";
 import {
+  keepRequestWaveGoing,
   playMyWave,
   playRequestWave,
+  requestSource,
   startRequestWave,
 } from "@/services/recommender/playWave";
 import { splitWave } from "@/services/recommender/wavePlaylist";
@@ -256,7 +258,49 @@ test("a requested wave follows the playing track and what was queued by hand", a
     portionId: "p1",
     kind: "track",
     label: "Кино — Группа крови",
+    about,
   });
+});
+
+test("a requested wave is there to look at before the service answers", async () => {
+  let answer: (value: unknown) => void = () => {};
+  order.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  fetchPortion.mockResolvedValue(portion({}, true));
+  const about = { kind: "artist", artist: "Кино" } as const;
+  const started = startRequestWave(about, "Кино");
+  expect(useRecommenderBase.getState()).toMatchObject({
+    preparing: "request",
+    requestWave: { portionId: "", label: "Кино" },
+  });
+  answer({ id: "p1", started: true });
+  await started;
+  expect(useRecommenderBase.getState().requestWave?.portionId).toBe("p1");
+  await settle();
+});
+
+test("a wave that couldn't be ordered can be ordered again", async () => {
+  order.mockRejectedValue(new Error("down"));
+  const about = { kind: "artist", artist: "Кино" } as const;
+  await startRequestWave(about, "Кино");
+  expect(useRecommenderBase.getState()).toMatchObject({
+    preparing: null,
+    requestWave: { portionId: "", about },
+  });
+});
+
+test("a track started from the wave's screen gets the later ones behind it", async () => {
+  const wave = { portionId: "p1", kind: "artist", label: "Кино" } as const;
+  useQueue
+    .getState()
+    .playNow(songs("n1") as QueueTrack[], 0, requestSource(wave), false);
+  mockPlaying = true;
+  fetchPortion
+    .mockResolvedValueOnce(portion({ n1: "ready", n2: "downloading" }))
+    .mockResolvedValueOnce(portion({ n1: "ready", n2: "ready" }, true));
+  keepRequestWaveGoing(wave);
+  await settle();
+  expect(queue()).toEqual({ ids: "n1 n2", current: "n1", source: "Кино" });
+  expect(useRecommenderBase.getState().preparing).toBeNull();
 });
 
 test("a requested wave leaves music chosen in the meantime alone", async () => {

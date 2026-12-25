@@ -29,9 +29,12 @@ export type WaveKind = "wave" | "request";
 
 // The last requested wave. The service keeps only one of them.
 export type RequestWave = {
+  // Empty while it is being ordered, and when that failed.
   portionId: string;
   kind: WaveAbout["kind"];
   label: string;
+  // What to order it with again.
+  about?: WaveAbout;
 };
 
 // Connection to the self-hosted recommendation service, per (server, user): it

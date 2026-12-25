@@ -581,6 +581,7 @@ export default function ArtistDetail() {
     if (!name) return;
     bottomSheetModalRef.current?.dismiss();
     void startRequestWave({ kind: "artist", artist: name }, name);
+    router.navigate("/wave");
   };
 
   const handleRatingPress = () => {

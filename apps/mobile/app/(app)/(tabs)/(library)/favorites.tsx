@@ -1,5 +1,6 @@
 import type { BottomSheetModal } from "@gorhom/bottom-sheet";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
+import { useRouter } from "expo-router";
 import ArrowDown from "lucide-react-native/icons/arrow-down";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
 import AudioWaveform from "lucide-react-native/icons/audio-waveform";
@@ -61,6 +62,7 @@ const SKELETON_DATA = loadingData(16);
 const EMPTY_DATA: Child[] = [];
 
 export default function FavoritesScreen() {
+  const router = useRouter();
   const waveAvailable = useRecommender((store) => store.isConnected);
   const isOnline = useIsOnline();
   const [white, black] = Uniwind.getCSSVariable([
@@ -160,6 +162,11 @@ export default function FavoritesScreen() {
     [isLoadingRows, handleTrackPress, handleTrackPressCallback],
   );
 
+  const handleWavePress = () => {
+    void startRequestWave({ kind: "starred" }, t("app.wave.requested.starred"));
+    router.navigate("/wave");
+  };
+
   return (
     <Box className="h-full">
       <DetailStickyHeader
@@ -234,12 +241,7 @@ export default function FavoritesScreen() {
                   testID="favorites-wave-button"
                   className="mb-4"
                   disabled={!isOnline || !starredData?.starred2.song?.length}
-                  onPress={() =>
-                    void startRequestWave(
-                      { kind: "starred" },
-                      t("app.wave.requested.starred"),
-                    )
-                  }
+                  onPress={handleWavePress}
                 >
                   <HStack className="items-center gap-x-4">
                     <AudioWaveform size={24} color={white} />
