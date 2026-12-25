@@ -11,7 +11,7 @@ import {
   registerQueueFeed,
 } from "@/services/playback/queueFeed";
 import { playTracks, togglePlayPause } from "@/services/player";
-import { fetchWave, orderWave } from "@/services/recommender";
+import { extendWave, fetchWave, orderWave } from "@/services/recommender";
 import {
   PORTION_SIZE,
   RECOMMENDER_FEEDS,
@@ -53,6 +53,7 @@ const SLOW_POLL_MS = 15_000;
 const GIVE_UP_AFTER_MS = 60 * 60_000;
 const MAX_FAILED_POLLS = 20;
 // Music that starts by itself long after the tap would only startle.
+const ASK_AGAIN_MS = 60_000;
 const START_WITHIN_MS = 10 * 60_000;
 // Long enough to read the tracks of a wave that is downloaded already.
 const REPLACE_WITHIN_MS = 15_000;
@@ -74,6 +75,8 @@ type Job = {
 };
 
 let job: Job | null = null;
+// A track of the requested wave has started since more was last ordered for it.
+let trackStarted = false;
 
 const raise = usePlaybackNotice.getState().raise;
 
@@ -174,11 +177,13 @@ const pollPause = (startedAt: number, slow: boolean) =>
 async function watchPortion(
   active: Job,
   portionId: string,
-  handle: (portion: Portion) => Promise<"continue" | "done">,
+  // "ordered": more is on its way, though the portion just read looks complete.
+  handle: (portion: Portion) => Promise<"continue" | "ordered" | "done">,
 ): Promise<"done" | "exhausted" | "stopped"> {
   const startedAt = Date.now();
   let failedPolls = 0;
   while (isWanted(active)) {
+    let ordered = false;
     let waitsForGrowth = false;
     let portion: Portion | null = null;
     try {
@@ -195,7 +200,9 @@ async function watchPortion(
     if (!isWanted(active)) break;
     if (portion) {
       try {
-        if ((await handle(portion)) === "done") return "done";
+        const result = await handle(portion);
+        if (result === "done") return "done";
+        ordered = result === "ordered";
       } catch (error) {
         logError("[recommender] reading the wave failed:", error);
       }
@@ -203,8 +210,9 @@ async function watchPortion(
       const indexing = portion.items.some(({ state }) => state === "indexing");
       waitsForGrowth = portion.done && !!portion.growing && needsMore(active);
       if (
-        (portion.done && !waitsForGrowth) ||
-        (portion.paused && !portion.picking && !indexing)
+        !ordered &&
+        ((portion.done && !waitsForGrowth) ||
+          (portion.paused && !portion.picking && !indexing))
       ) {
         return "exhausted";
       }
@@ -405,6 +413,25 @@ async function followRequest(
     if (requestWave?.portionId === wave.portionId) setRequestProgress(progress);
   };
   const source = requestSource(wave);
+  let askAgainAt = 0;
+  // The service tops the wave up by what has been listened to. A track started
+  // near its end leaves unheard ones behind, which it takes for a stock.
+  const orderMore = async (p: Portion): Promise<"continue" | "ordered"> => {
+    if (!trackStarted || p.picking || Date.now() < askAgainAt) {
+      return "continue";
+    }
+    if (!active.source || tracksAhead() >= TOP_UP_BELOW) return "continue";
+    askAgainAt = Date.now() + ASK_AGAIN_MS;
+    try {
+      const { started } = await extendWave(wave.portionId, wave.about);
+      if (!started) return "continue";
+      trackStarted = false;
+      return "ordered";
+    } catch (error) {
+      logError("[recommender] ordering more of the wave failed:", error);
+      return "continue";
+    }
+  };
   try {
     const outcome = await watchPortion(active, wave.portionId, async (p) => {
       lastPortion = p;
@@ -420,7 +447,7 @@ async function followRequest(
         active.source = source;
         useRecommenderBase.getState().setPreparing(null);
       }
-      if (songs.length === 0) return "continue";
+      if (songs.length === 0) return orderMore(p);
       if (active.source) {
         if (movedOn()) return "done";
         const queued = new Set(useQueue.getState().queue.map(({ id }) => id));
@@ -428,7 +455,7 @@ async function followRequest(
         if (added.length > 0) useQueue.getState().enqueueEnd(added);
         remember({ queued: [...handled] });
         notifyQueueFeedSettled();
-        return "continue";
+        return orderMore(p);
       }
       const tracks = toTracks(splitWave(songs));
       if (tracks.fresh.length === 0) {
@@ -442,7 +469,7 @@ async function followRequest(
       remember({ queued: [...handled] });
       useRecommenderBase.getState().setPreparing(null);
       notifyQueueFeedSettled();
-      return "continue";
+      return orderMore(p);
     });
     if (outcome === "exhausted" && isWanted(active)) {
       if (!active.source) raise("WAVE_NOTHING_FOUND");
@@ -512,6 +539,7 @@ export function followPlayingRequestWave() {
   }
   const source = playingSource();
   if (!isRequestWaveSource(source, requestWave)) return;
+  trackStarted = true;
   if (job && isWanted(job)) return;
   job = {
     kind: "request",

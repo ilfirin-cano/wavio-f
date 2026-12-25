@@ -46,6 +46,7 @@ jest.mock("@/utils/childToTrack", () => ({
 }));
 jest.mock("@/services/recommender", () => ({
   orderWave: jest.fn(),
+  extendWave: jest.fn(),
   fetchWave: jest.fn(),
 }));
 let mockPlaying = false;
@@ -75,7 +76,7 @@ import {
   feedExpectsTracks,
   feedOwnsQueue,
 } from "@/services/playback/queueFeed";
-import { fetchWave, orderWave } from "@/services/recommender";
+import { extendWave, fetchWave, orderWave } from "@/services/recommender";
 import {
   followPlayingRequestWave,
   keepRequestWaveGoing,
@@ -90,6 +91,7 @@ import useQueue, { type QueueTrack } from "@/stores/queue";
 import { useRecommenderBase } from "@/stores/recommender";
 
 const order = orderWave as jest.Mock;
+const extend = extendWave as jest.Mock;
 const fetchPortion = fetchWave as jest.Mock;
 const played = new Date();
 const songs = (spec: string) =>
@@ -140,6 +142,7 @@ beforeEach(async () => {
   mockHasPlaylist = true;
   mockEntries = [];
   order.mockResolvedValue({ id: "p1", started: true });
+  extend.mockResolvedValue({ id: "p1", started: false });
   useQueue.getState().clearQueue();
   usePlaybackNotice.getState().clear();
   useRecommenderBase.getState().__reset();
@@ -394,4 +397,31 @@ test("a growing wave is left alone once other music plays", async () => {
   followPlayingRequestWave();
   await settle();
   expect(fetchPortion).toHaveBeenCalledTimes(2);
+});
+
+test("a track started near the end of the wave orders more of it", async () => {
+  playWaveFromQueue("n1", [1]);
+  extend.mockResolvedValue({ id: "p1", started: true });
+  // The service itself sees no need: it doesn't say the wave grows.
+  fetchPortion
+    .mockResolvedValueOnce(portion({ n1: "ready" }, true))
+    .mockResolvedValueOnce(portion({ n1: "ready", n2: "searching" }))
+    .mockResolvedValue(portion({ n1: "ready", n2: "ready" }, true));
+  followPlayingRequestWave();
+  await settle();
+  expect(extend).toHaveBeenCalledTimes(1);
+  expect(extend).toHaveBeenCalledWith("p1", undefined);
+  expect(queue().ids).toBe("n1 n2");
+});
+
+test("a service that can't extend the wave is asked once per track", async () => {
+  playWaveFromQueue("n1", [1]);
+  extend.mockRejectedValue(new Error("404"));
+  const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+  fetchPortion.mockResolvedValue(portion({ n1: "ready" }, true));
+  followPlayingRequestWave();
+  await settle();
+  expect(extend).toHaveBeenCalledTimes(1);
+  expect(feedExpectsTracks()).toBe(false);
+  quiet.mockRestore();
 });

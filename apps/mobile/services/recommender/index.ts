@@ -5,6 +5,7 @@ import type {
   PortionOrdered,
   RecommenderConfig,
   RecommenderStatus,
+  WaveAbout,
   WaveOrder,
 } from "@/services/recommender/types";
 import { useRecommenderBase } from "@/stores/recommender";
@@ -85,6 +86,19 @@ export const fetchStatus = () =>
 
 export const orderWave = (order: WaveOrder) =>
   recommenderRequest<PortionOrdered>("/wave", { method: "POST", data: order });
+
+// Asks for more tracks in the requested wave, in the portion it already has.
+export const extendWave = (portionId: string, about?: WaveAbout) =>
+  recommenderRequest<PortionOrdered>(
+    `/wave/${encodeURIComponent(portionId)}/more`,
+    {
+      method: "POST",
+      data: { about },
+      endpoint: "/wave/:id/more",
+      // A service older than 0.0.25 doesn't have it.
+      notFoundIsExpected: true,
+    },
+  );
 
 export const fetchWave = (portionId: string) =>
   recommenderRequest<Portion>(`/wave/${encodeURIComponent(portionId)}`, {
