@@ -233,6 +233,7 @@ function collectIds(): Set<string> {
   const recommender = useRecommenderBase.getState();
   for (const key of Object.keys(recommender.linkedPlaylists)) add(key);
   for (const key of Object.keys(recommender.openPortions)) add(key);
+  if (recommender.restart) add(recommender.restart.playlistId);
 
   for (const entry of useRecentPlays.getState().recentPlays) {
     if (isRemappableRecentPlay(entry)) add(entry.id);
@@ -549,6 +550,10 @@ function applyRemap(remap: Remap): void {
   useRecommenderBase.setState({
     linkedPlaylists: remapKeys(recommender.linkedPlaylists, remap),
     openPortions: remapKeys(recommender.openPortions, remap),
+    restart: recommender.restart && {
+      ...recommender.restart,
+      playlistId: remap(recommender.restart.playlistId),
+    },
   });
 
   useRecentPlays.setState({

@@ -2,10 +2,15 @@ import axios from "axios";
 import { queryClient } from "@/config/queryClient";
 import { getPlaybackSnapshot } from "@/hooks/player/playbackSnapshot";
 import { getSong } from "@/services/backend/browsing";
+import { getPlaylists } from "@/services/backend/playlists";
 import { backgroundSleep } from "@/services/backgroundTimer";
 import { getIsEffectivelyOnline } from "@/services/network";
 import { isNotFoundError } from "@/services/notFound";
-import type { Child, PlaylistWithSongs } from "@/services/openSubsonic/types";
+import type {
+  Child,
+  Playlist,
+  PlaylistWithSongs,
+} from "@/services/openSubsonic/types";
 import {
   notifyQueueFeedSettled,
   registerQueueFeed,
@@ -17,7 +22,22 @@ import {
   RECOMMENDER_FEEDS,
   TOP_UP_BELOW,
 } from "@/services/recommender/feeds";
+import {
+  addedAtOf,
+  MY_WAVE_QUERY_KEY,
+  readAddedAt,
+} from "@/services/recommender/myWave";
+import {
+  isRefusal,
+  newRequestId,
+  placeOrder,
+} from "@/services/recommender/ordering";
+import {
+  FAILED_POLLS_AT_END,
+  noteOrderFailed,
+} from "@/services/recommender/topUp";
 import type {
+  MyWaveState,
   Portion,
   PortionItem,
   WaveAbout,
@@ -42,6 +62,7 @@ import {
   type RequestWave,
   useRecommenderBase,
   type WaveKind,
+  type WaveRestart,
 } from "@/stores/recommender";
 import { childToTrack } from "@/utils/childToTrack";
 import { logError } from "@/utils/log";
@@ -67,6 +88,9 @@ type Job = {
   from: QueueSource;
   // Nothing was playing, so the wave starts on its own.
   startWhenReady: boolean;
+  // The listener asked for the wave to be started over: its first new track cuts
+  // off what is playing.
+  cutIn: boolean;
   // Tracks that are there by then replace whatever is playing.
   replaceUntil: number;
   // Set once the wave is what the queue plays from.
@@ -76,8 +100,11 @@ type Job = {
 let job: Job | null = null;
 // A track of the requested wave has started since more was last ordered for it.
 let trackStarted = false;
-// The requested wave the service gave no more tracks for when asked.
+// The requested wave the service gave no more tracks for when asked, or didn't
+// answer about with no track left.
 let refusedPortionId: string | null = null;
+// The order for more that nothing was heard back about.
+let unconfirmedMore: { portionId: string; request: string } | null = null;
 
 const raise = usePlaybackNotice.getState().raise;
 
@@ -95,7 +122,7 @@ const isWanted = (candidate: Job) =>
 const listenable = (songs: Child[]): QueueTrack[] =>
   withoutUnrecommended(withoutHidden(songs)).map(childToTrack);
 
-function beginJob(kind: WaveKind): Job {
+function beginJob(kind: WaveKind, cutIn = false): Job {
   const { source, getCurrent } = useQueue.getState();
   const current = getCurrent();
   job = {
@@ -106,6 +133,7 @@ function beginJob(kind: WaveKind): Job {
     // A live radio never gets to its end.
     startWhenReady:
       !current || !!current.isRadio || !getPlaybackSnapshot().playing,
+    cutIn,
     replaceUntil: 0,
     source: null,
   };
@@ -136,7 +164,9 @@ function bringIn(active: Job, tracks: Tracks, source: QueueSource): boolean {
     if (Date.now() - active.orderedAt > START_WITHIN_MS) return false;
     return startNow(tracks, source);
   }
-  if (Date.now() < active.replaceUntil) return startNow(tracks, source);
+  if (Date.now() < active.replaceUntil || (active.cutIn && playing)) {
+    return startNow(tracks, source);
+  }
   const { queue, currentIndex } = state;
   const laneEnd = manualLaneEnd(queue, currentIndex);
   // The tracks heard before go behind the listener, as they do when the wave
@@ -188,6 +218,14 @@ async function watchPortion(
         : undefined;
       if (status === 404) return "exhausted";
       failedPolls += 1;
+      if (
+        active.source &&
+        failedPolls >= FAILED_POLLS_AT_END &&
+        tracksAhead() === 0
+      ) {
+        refusedPortionId = portionId;
+        return "exhausted";
+      }
       if (status === 401 || failedPolls >= MAX_FAILED_POLLS) return "exhausted";
     }
     if (!isWanted(active)) break;
@@ -214,7 +252,7 @@ async function watchPortion(
   return "stopped";
 }
 
-const waveSource = (playlist: PlaylistWithSongs): QueueSource => ({
+const waveSource = (playlist: Playlist): QueueSource => ({
   type: "playlist",
   id: playlist.id,
   name: playlist.name,
@@ -228,7 +266,11 @@ const toTracks = ({ heard, fresh }: WaveSplit): Tracks => ({
 
 async function prepareMyWave(active: Job) {
   try {
-    const { id } = await RECOMMENDER_FEEDS.wave.order();
+    const request = newRequestId();
+    const { id } = await placeOrder(
+      () => RECOMMENDER_FEEDS.wave.order({ ahead: 0, request }),
+      () => isWanted(active),
+    );
     let readAt = 0;
     let filesSeen = -1;
     const outcome = await watchPortion(active, id, async (portion) => {
@@ -246,9 +288,12 @@ async function prepareMyWave(active: Job) {
       }
       filesSeen = files;
       readAt = Date.now();
-      const playlist = await readWavePlaylist();
+      const [playlist, addedAt] = await Promise.all([
+        readWavePlaylist(),
+        readAddedAt(),
+      ]);
       if (!playlist || !isWanted(active)) return "continue";
-      const tracks = toTracks(splitWave(orderedWaveSongs(playlist)));
+      const tracks = toTracks(splitWave(orderedWaveSongs(playlist), addedAt));
       if (tracks.fresh.length === 0) return "continue";
       const { linkedPlaylists, openPortion } = useRecommenderBase.getState();
       if (linkedPlaylists[playlist.id]) openPortion(playlist.id, id);
@@ -265,6 +310,118 @@ async function prepareMyWave(active: Job) {
     endJob(active);
     void queryClient.invalidateQueries({ queryKey: ["playlists"] });
   }
+}
+
+const findPlaylist = async (id: string): Promise<Playlist | undefined> =>
+  (await getPlaylists({}))?.playlists?.playlist?.find(
+    (playlist) => playlist.id === id,
+  );
+
+// Sees a restart of the listener's own wave through. One the service couldn't be
+// reached for stays noted, for `continueRestart`.
+async function carryOutRestart(active: Job, restart: WaveRestart) {
+  const { playlistId, request } = restart;
+  const isCurrent = () =>
+    active.scope === currentAuthScope() &&
+    useRecommenderBase.getState().restart?.request === request;
+  const finish = (portionId: string, handled: Set<number>) => {
+    if (!isCurrent()) return;
+    const { setRestart, openPortion, markHandled } =
+      useRecommenderBase.getState();
+    setRestart(null);
+    openPortion(playlistId, portionId);
+    markHandled(playlistId, [...handled]);
+  };
+  try {
+    let { portionId } = restart;
+    if (!portionId) {
+      const { id } = await placeOrder(
+        () => RECOMMENDER_FEEDS.wave.order({ fresh: true, ahead: 0, request }),
+        () => isWanted(active),
+      );
+      portionId = id;
+      if (isCurrent()) {
+        useRecommenderBase.getState().setRestart({ ...restart, portionId });
+      }
+      void queryClient.invalidateQueries({ queryKey: MY_WAVE_QUERY_KEY });
+    }
+    const handled = new Set<number>();
+    // The playlist on the music server may still list the previous tracks, so
+    // the portion is what tells the new ones.
+    const outcome = await watchPortion(active, portionId, async (portion) => {
+      const seen = new Set(handled);
+      const songs = await songsOf(portion.items, seen);
+      const fresh = listenable(songs);
+      if (fresh.length === 0) return "continue";
+      const playlist = await findPlaylist(playlistId);
+      if (!playlist || !isWanted(active)) return "continue";
+      for (const position of seen) handled.add(position);
+      finish(portionId, handled);
+      bringIn(active, { heard: [], fresh }, waveSource(playlist));
+      return "done";
+    });
+    if (outcome === "exhausted") {
+      finish(portionId, handled);
+      if (isWanted(active)) raise("WAVE_NOTHING_FOUND");
+    }
+  } catch (error) {
+    logError("[recommender] starting the wave over failed:", error);
+    if (isRefusal(error)) {
+      if (isCurrent()) useRecommenderBase.getState().setRestart(null);
+      if (isWanted(active)) raise("WAVE_FAILED");
+    } else if (active.cutIn && isWanted(active)) {
+      raise("WAVE_RESTART_LATER");
+    }
+    if (tracksAhead() === 0) noteOrderFailed(playlistId);
+  } finally {
+    endJob(active);
+    void queryClient.invalidateQueries({ queryKey: ["playlists"] });
+    void queryClient.invalidateQueries({ queryKey: ["playlist", playlistId] });
+  }
+}
+
+// Empties the listener's own wave and fills it with new tracks. What is playing
+// goes on until the first of them is there.
+export function restartMyWave(playlistId: string) {
+  if (!readySetup()) return;
+  const { restart, setRestart } = useRecommenderBase.getState();
+  if (restart?.playlistId === playlistId && job?.kind === "wave") {
+    if (isWanted(job)) return;
+  }
+  const next: WaveRestart = {
+    playlistId,
+    request: newRequestId(),
+    portionId: "",
+    at: Date.now(),
+    // One the service may have got already is not started a second time.
+    ...(restart?.playlistId === playlistId && !restart.portionId
+      ? { request: restart.request }
+      : {}),
+  };
+  setRestart(next);
+  void carryOutRestart(beginJob("wave", true), next);
+  raise("WAVE_PREPARING");
+}
+
+// Picks up a restart of the playing wave that was cut short, or asks for it
+// again near the end. Run at every track start; true while the restart is what
+// the queue is waiting for, so no other order is made.
+export function continueRestart(): boolean {
+  const { restart, isConnected } = useRecommenderBase.getState();
+  const source = playingSource();
+  if (
+    !restart ||
+    !isConnected ||
+    source?.type !== "playlist" ||
+    source.id !== restart.playlistId
+  ) {
+    return false;
+  }
+  if (!getIsEffectivelyOnline() || (job && isWanted(job))) return true;
+  if (restart.portionId || tracksAhead() < TOP_UP_BELOW) {
+    void carryOutRestart(beginJob("wave"), restart);
+  }
+  return true;
 }
 
 export const isMyWaveSource = (source: QueueSource, playlistId?: string) =>
@@ -305,16 +462,24 @@ let opening: Promise<boolean> | null = null;
 
 async function openMyWave(): Promise<boolean> {
   let playlist: PlaylistWithSongs | null;
+  let addedAt = addedAtOf(
+    queryClient.getQueryData<MyWaveState>(MY_WAVE_QUERY_KEY),
+  );
   try {
-    playlist = getIsEffectivelyOnline()
-      ? await readWavePlaylist()
-      : await cachedWavePlaylist();
+    if (getIsEffectivelyOnline()) {
+      [playlist, addedAt] = await Promise.all([
+        readWavePlaylist(),
+        readAddedAt(),
+      ]);
+    } else {
+      playlist = await cachedWavePlaylist();
+    }
   } catch (error) {
     logError("[recommender] reading the wave playlist failed:", error);
     playlist = await cachedWavePlaylist();
   }
   if (playlist) {
-    const tracks = toTracks(splitWave(orderedWaveSongs(playlist)));
+    const tracks = toTracks(splitWave(orderedWaveSongs(playlist), addedAt));
     if (tracks.fresh.length > 0) {
       // A wave that was being waited for has just been overtaken.
       if (job) endJob(job);
@@ -327,7 +492,12 @@ async function openMyWave(): Promise<boolean> {
     raise("WAVE_FAILED");
     return false;
   }
-  if (job?.kind !== "wave") void prepareMyWave(beginJob("wave"));
+  if (job?.kind !== "wave") {
+    const { restart } = useRecommenderBase.getState();
+    const active = beginJob("wave");
+    if (restart) void carryOutRestart(active, restart);
+    else void prepareMyWave(active);
+  }
   raise("WAVE_PREPARING");
   return true;
 }
@@ -391,6 +561,13 @@ async function songsOf(
   return songs;
 }
 
+const addedAtOfItems = (items: PortionItem[]) =>
+  new Map(
+    items.flatMap(({ navidrome_id: id, added }): [string, number][] =>
+      id && added ? [[id, added * 1000]] : [],
+    ),
+  );
+
 // Plays the tracks of a requested wave as they arrive. The service makes a new
 // playlist of the same name for each request, so the portion is what is read.
 async function followRequest(
@@ -413,9 +590,26 @@ async function followRequest(
       return "continue";
     }
     if (!active.source || tracksAhead() >= TOP_UP_BELOW) return "continue";
-    askAgainAt = Date.now() + ASK_AGAIN_MS;
+    // It is going to be replaced instead.
+    if (useRecommenderBase.getState().requestWave?.owedRequest) {
+      return "continue";
+    }
+    if (unconfirmedMore?.portionId !== wave.portionId) {
+      unconfirmedMore = { portionId: wave.portionId, request: newRequestId() };
+    }
+    const { request } = unconfirmedMore;
     try {
-      const { started } = await extendWave(wave.portionId, wave.about);
+      const { started } = await placeOrder(
+        () =>
+          extendWave(wave.portionId, {
+            about: wave.about,
+            ahead: tracksAhead(),
+            request,
+          }),
+        () => isWanted(active),
+      );
+      askAgainAt = Date.now() + ASK_AGAIN_MS;
+      unconfirmedMore = null;
       refusedPortionId = null;
       if (!started) return "continue";
       trackStarted = false;
@@ -425,7 +619,11 @@ async function followRequest(
       });
       return "ordered";
     } catch (error) {
-      refusedPortionId = wave.portionId;
+      askAgainAt = Date.now() + ASK_AGAIN_MS;
+      if (isRefusal(error)) unconfirmedMore = null;
+      if (isRefusal(error) || tracksAhead() === 0) {
+        refusedPortionId = wave.portionId;
+      }
       logError("[recommender] ordering more of the wave failed:", error);
       return "continue";
     }
@@ -453,7 +651,7 @@ async function followRequest(
         notifyQueueFeedSettled();
         return orderMore(p);
       }
-      const tracks = toTracks(splitWave(songs));
+      const tracks = toTracks(splitWave(songs, addedAtOfItems(p.items)));
       if (tracks.fresh.length === 0) {
         if (!p.done) return "continue";
         tracks.fresh = tracks.heard;
@@ -475,6 +673,67 @@ async function followRequest(
   }
 }
 
+const orderRequest = (active: Job, about: WaveAbout, request: string) =>
+  placeOrder(
+    () =>
+      orderWave({
+        limit: PORTION_SIZE,
+        source: "all",
+        about,
+        ahead: 0,
+        request,
+      }),
+    () => isWanted(active),
+  );
+
+async function replaceRequest(active: Job, wave: RequestWave) {
+  const { about, portionId, kind, label } = wave;
+  if (!about) return endJob(active);
+  const store = useRecommenderBase.getState();
+  const request = wave.owedRequest ?? newRequestId();
+  store.setRequestOwed(request);
+  // Another wave may have been asked for meanwhile.
+  const isCurrent = () =>
+    active.scope === currentAuthScope() &&
+    useRecommenderBase.getState().requestWave?.owedRequest === request;
+  try {
+    const { id } = await orderRequest(active, about, request);
+    const next: RequestWave = { portionId: id, kind, label, about };
+    if (isCurrent()) store.setRequestWave(next);
+    if (isWanted(active)) void followRequest(active, next);
+  } catch (error) {
+    logError("[recommender] starting the wave over failed:", error);
+    if (isRefusal(error)) {
+      if (isCurrent()) store.setRequestOwed(undefined);
+      if (isWanted(active)) raise("WAVE_FAILED");
+    } else if (active.cutIn && isWanted(active)) {
+      raise("WAVE_RESTART_LATER");
+    }
+    if (tracksAhead() === 0) refusedPortionId = portionId;
+    endJob(active);
+  }
+}
+
+// The job that is starting the requested wave over, if any.
+let replacing: Job | null = null;
+
+function beginReplacing(wave: RequestWave, cutIn: boolean) {
+  if (replacing && isWanted(replacing)) return;
+  const active = beginJob("request", cutIn);
+  replacing = active;
+  void replaceRequest(active, wave).finally(() => {
+    if (replacing === active) replacing = null;
+  });
+}
+
+// Empties the requested wave and fills it with new tracks. What is playing goes
+// on until the first of them is there.
+export function restartRequestWave(wave: RequestWave) {
+  if (!readySetup() || !wave.about) return;
+  beginReplacing(wave, true);
+  raise("WAVE_PREPARING");
+}
+
 // Orders a wave around a track, an artist or the favorites. What is playing
 // goes on; the wave follows it once its first tracks are downloaded.
 export async function startRequestWave(
@@ -484,16 +743,14 @@ export async function startRequestWave(
   if (!readySetup()) return false;
   const active = beginJob("request");
   // Shown right away, so there is a screen to watch it fill up on.
-  const { setRequestWave } = useRecommenderBase.getState();
+  const { setRequestWave, rememberWave } = useRecommenderBase.getState();
   const wave: RequestWave = { portionId: "", kind: about.kind, label, about };
   setRequestWave(wave);
+  if (about.kind === "track" || about.kind === "artist") {
+    rememberWave({ label, about });
+  }
   try {
-    const { id } = await orderWave({
-      limit: PORTION_SIZE,
-      level: "known",
-      source: "all",
-      about,
-    });
+    const { id } = await orderRequest(active, about, newRequestId());
     if (!isWanted(active)) return false;
     const ordered = { ...wave, portionId: id };
     setRequestWave(ordered);
@@ -534,6 +791,10 @@ export function followPlayingRequestWave() {
   const source = playingSource();
   if (!isRequestWaveSource(source, requestWave)) return;
   trackStarted = true;
+  if (requestWave.owedRequest && tracksAhead() < TOP_UP_BELOW) {
+    beginReplacing(requestWave, false);
+    return;
+  }
   if (job && isWanted(job)) return;
   job = {
     kind: "request",
@@ -541,6 +802,7 @@ export function followPlayingRequestWave() {
     orderedAt: Date.now(),
     from: source,
     startWhenReady: false,
+    cutIn: false,
     replaceUntil: 0,
     source,
   };

@@ -82,6 +82,21 @@ test("replaces what is upcoming and keeps history, current and hand-queued", asy
   );
 });
 
+test("a wave being started over keeps its queue while the playlist is empty", async () => {
+  useRecommenderBase.setState({
+    isConnected: true,
+    linkedPlaylists: { p: "wave" },
+    restart: { playlistId: "p", request: "r", portionId: "", at: 0 },
+  });
+  start(["a", "b"]);
+  serve([]);
+  await refreshPlaylistQueue();
+  expect(ids()).toEqual(["a", "b"]);
+  useRecommenderBase.getState().setRestart(null);
+  await refreshPlaylistQueue();
+  expect(ids()).toEqual(["a"]);
+});
+
 test("does not bring back a track removed from the queue by hand", async () => {
   start(["a", "b", "c", "d"]);
   serve(["a", "b", "c", "d"]);

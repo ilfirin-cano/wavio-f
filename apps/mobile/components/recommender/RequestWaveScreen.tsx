@@ -1,7 +1,7 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { useRouter } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
-import Music from "lucide-react-native/icons/music";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Uniwind } from "uniwind";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
 import PlayPauseButton from "@/components/PlayPauseButton";
+import PendingTrack from "@/components/recommender/PendingTrack";
 import TrackListItem from "@/components/tracks/TrackListItem";
 import { Box } from "@/components/ui/box";
 import { Heading } from "@/components/ui/heading";
@@ -25,50 +26,17 @@ import {
   keepRequestWaveGoing,
   playRequestWave,
   requestSource,
+  restartRequestWave,
   startRequestWave,
 } from "@/services/recommender/playWave";
 import type { PortionItem } from "@/services/recommender/types";
 import useQueue from "@/stores/queue";
+import useRecommender from "@/stores/recommender";
 import { goBackOrHome } from "@/utils/navigation";
 
 type Row =
   | { kind: "song"; id: string; song: Child }
   | { kind: "pending"; id: string; item: PortionItem };
-
-function PendingTrack({ item, first }: { item: PortionItem; first: boolean }) {
-  const { t } = useTranslation();
-  const [gray] = Uniwind.getCSSVariable(["--color-gray-300"]) as string[];
-  const state =
-    item.state === "downloading" && item.percent != null
-      ? t("app.wave.states.downloadingPercent", {
-          percent: Math.round(item.percent),
-        })
-      : t(`app.wave.states.${item.state}`);
-  return (
-    <HStack
-      className={`items-center mb-4 px-6 opacity-60 ${first ? "mt-6" : ""}`}
-    >
-      <Box className="w-16 h-16 rounded-md bg-primary-600 items-center justify-center">
-        {item.state === "waiting" ? (
-          <Music size={24} color={gray} />
-        ) : (
-          <ActivityIndicator size="small" color={gray} />
-        )}
-      </Box>
-      <VStack className="ml-4 flex-1">
-        <Text className="text-white text-md" numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text className="text-primary-100 text-sm" numberOfLines={1}>
-          {item.artist}
-        </Text>
-        <Text className="text-primary-100 text-sm" numberOfLines={1}>
-          {state}
-        </Text>
-      </VStack>
-    </HStack>
-  );
-}
 
 export default function RequestWaveScreen() {
   const { t } = useTranslation();
@@ -122,24 +90,28 @@ export default function RequestWaveScreen() {
     [songs, onTheWay],
   );
 
-  const busy = isOrdering || (!isError && isPicking);
+  const preparing = useRecommender((store) => store.preparing === "request");
+  const isRestarting = !!wave?.owedRequest && preparing;
+  const busy = isOrdering || isRestarting || (!isError && isPicking);
   const failed = orderFailed || isError;
   const message = !wave
     ? t("app.wave.none")
     : failed
       ? t("app.wave.orderFailed")
-      : isOrdering
+      : isOrdering || isRestarting
         ? t("app.wave.ordering")
-        : isDone && rows.length === 0
-          ? t("app.wave.nothingFound")
-          : songs.length === 0
-            ? t("app.wave.filling")
-            : onTheWay.length > 0
-              ? t("app.wave.progress", {
-                  ready: songs.length,
-                  total: rows.length,
-                })
-              : t("app.shared.songCount", { count: songs.length });
+        : wave.owedRequest
+          ? t("app.wave.restartOwed")
+          : isDone && rows.length === 0
+            ? t("app.wave.nothingFound")
+            : songs.length === 0
+              ? t("app.wave.filling")
+              : onTheWay.length > 0
+                ? t("app.wave.progress", {
+                    ready: songs.length,
+                    total: rows.length,
+                  })
+                : t("app.shared.songCount", { count: songs.length });
 
   const handleRetry = () => {
     if (isError) void refetch();
@@ -158,7 +130,7 @@ export default function RequestWaveScreen() {
         <VStack className="flex-1">
           {wave && wave.kind !== "starred" && (
             <Text className="text-primary-100 text-sm">
-              {t(`app.wave.requested.${wave.kind}`)}
+              {t(`app.wave.requested.${wave.kind}`, { defaultValue: "" })}
             </Text>
           )}
           <Heading className="text-white font-bold" size="lg" numberOfLines={2}>
@@ -169,6 +141,16 @@ export default function RequestWaveScreen() {
                 : wave.label}
           </Heading>
         </VStack>
+        {!!wave?.portionId && !!wave.about && (
+          <FadeOutScaleDown
+            testID="request-wave-restart"
+            className="p-2"
+            onPress={() => restartRequestWave(wave)}
+            disabled={preparing || isPicking}
+          >
+            <RefreshCw size={24} color={white} />
+          </FadeOutScaleDown>
+        )}
         {wave && (
           <PlayPauseButton
             testID="request-wave-play"

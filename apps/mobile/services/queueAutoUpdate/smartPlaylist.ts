@@ -110,8 +110,12 @@ export async function refreshPlaylistQueue(): Promise<boolean> {
   const active = sessionFor(source, shuffle);
   for (const track of useQueue.getState().queue) active.known.add(track.id);
   const playlistId = source.id;
-  const { isConnected, linkedPlaylists } = useRecommenderBase.getState();
+  const { isConnected, linkedPlaylists, restart } =
+    useRecommenderBase.getState();
   const toppedUp = isConnected && playlistId in linkedPlaylists;
+  // A wave being started over is empty for a while. What was queued from it
+  // plays on until the first new track is there.
+  if (toppedUp && restart?.playlistId === playlistId) return false;
   if (!toppedUp && active.smart === false) return false;
   if (!getIsEffectivelyOnline()) return false;
 

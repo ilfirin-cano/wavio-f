@@ -1,0 +1,227 @@
+const mockNavigate = jest.fn();
+const mockReplace = jest.fn();
+const mockStart = jest.fn();
+const mockPlayRequest = jest.fn();
+const mockSaveLevel = jest.fn(async (_: unknown) => {});
+let mockWaves: unknown[] = [];
+let mockKind = "track";
+
+jest.mock("@/config/storage", () => {
+  const make = () => ({
+    setItem: () => {},
+    getItem: () => null,
+    removeItem: () => {},
+  });
+  return {
+    storage: { set: () => {}, getString: () => null, remove: () => {} },
+    zustandStorage: make(),
+    createDynamicScopedStorage: () => make(),
+  };
+});
+jest.mock("@/stores/auth", () => ({ currentAuthScope: () => "scope" }));
+jest.mock("@/stores/queue", () => ({
+  __esModule: true,
+  default: (select: (state: unknown) => unknown) =>
+    select({ currentIndex: null, source: null }),
+}));
+jest.mock("react-i18next", () => ({
+  useTranslation: () => {
+    const t = (key: string) => key;
+    return { t };
+  },
+}));
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ navigate: mockNavigate, replace: mockReplace }),
+  useLocalSearchParams: () => ({ kind: mockKind }),
+}));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0 }),
+}));
+jest.mock("uniwind", () => ({
+  Uniwind: { getCSSVariable: (names: string[]) => names.map(() => "#fff") },
+}));
+jest.mock("@gorhom/bottom-sheet", () => ({
+  BottomSheetView: require("react-native").View,
+}));
+jest.mock("@/components/CenteredBottomSheetModal", () => {
+  const { useImperativeHandle } = require("react");
+  return {
+    __esModule: true,
+    default: ({ ref, children }: { ref: unknown; children: unknown }) => {
+      useImperativeHandle(ref, () => ({ present() {}, dismiss() {} }));
+      return children;
+    },
+  };
+});
+jest.mock("@/components/FadeOutScaleDown", () => ({
+  __esModule: true,
+  default: require("react-native").Pressable,
+}));
+jest.mock("@/components/PlayPauseButton", () => ({
+  __esModule: true,
+  default: require("react-native").Pressable,
+}));
+jest.mock("@/components/recommender/MyWaveCard", () => () => null);
+jest.mock("@/components/EmptyDisplay", () => () => null);
+jest.mock("@/components/ErrorDisplay", () => () => null);
+jest.mock("@/components/ImageWithFallback", () => () => null);
+jest.mock("@legendapp/list/react-native", () => ({
+  LegendList: require("react-native").FlatList,
+}));
+for (const name of ["box", "heading", "hstack", "text", "vstack"]) {
+  jest.doMock(`@/components/ui/${name}`, () => {
+    const { Text, View } = require("react-native");
+    return { Box: View, HStack: View, VStack: View, Heading: Text, Text };
+  });
+}
+jest.mock("@/components/ui/scroll-view", () => ({
+  ScrollView: require("react-native").ScrollView,
+}));
+jest.mock("@/components/ui/input", () => {
+  const { TextInput, View } = require("react-native");
+  return { Input: View, InputField: TextInput };
+});
+jest.mock("lucide-react-native/icons/arrow-left", () => () => null);
+jest.mock("lucide-react-native/icons/audio-waveform", () => () => null);
+jest.mock("lucide-react-native/icons/chevron-right", () => () => null);
+jest.mock("lucide-react-native/icons/heart", () => () => null);
+jest.mock("lucide-react-native/icons/music", () => () => null);
+jest.mock("lucide-react-native/icons/sliders-horizontal", () => () => null);
+jest.mock("lucide-react-native/icons/user", () => () => null);
+jest.mock("@/hooks/player", () => ({ useIsPlaying: () => false }));
+jest.mock("@/hooks/useIsOnline", () => ({ useIsOnline: () => true }));
+jest.mock("@/hooks/useScreenBottomPadding", () => ({
+  useScreenBottomPadding: () => 0,
+}));
+jest.mock("@/hooks/useSettingsToast", () => ({
+  useSettingsToast: () => ({ showErrorToast: () => {} }),
+}));
+jest.mock("@/hooks/useWaves", () => ({
+  useWaves: () => ({ waves: mockWaves, levels: [{ id: "rare", title: "R" }] }),
+  useSaveWaveLevel: () => ({ mutateAsync: mockSaveLevel }),
+}));
+jest.mock("@/hooks/backend/useSearching", () => ({
+  useSearch3: () => ({
+    data: {
+      searchResult3: {
+        song: [{ id: "s1", title: "Groza", artist: "Kino" }],
+        artist: [{ id: "a1", name: "Kino" }],
+      },
+    },
+  }),
+}));
+jest.mock("@/services/recommender/playWave", () => ({
+  isRequestWaveSource: () => false,
+  playMyWave: jest.fn(),
+  playRequestWave: (...args: unknown[]) => mockPlayRequest(...args),
+  startRequestWave: (...args: unknown[]) => mockStart(...args),
+}));
+jest.mock("@/utils/artwork", () => ({ artworkUrl: () => "" }));
+jest.mock("@/utils/navigation", () => ({ goBackOrHome: () => {} }));
+
+import type { ReactElement } from "react";
+import TestRenderer, { act } from "react-test-renderer";
+import type { WaveAbout } from "@/services/recommender/types";
+import { useRecommenderBase } from "@/stores/recommender";
+
+const WavesScreen = require("@/components/recommender/WavesScreen")
+  .default as () => ReactElement;
+const WavePickScreen = require("@/components/recommender/WavePickScreen")
+  .default as () => ReactElement;
+
+const TRACK: WaveAbout = { kind: "track", artist: "Kino", title: "Groza" };
+
+let view: TestRenderer.ReactTestRenderer;
+const show = (element: ReactElement) =>
+  act(() => {
+    view = TestRenderer.create(element);
+  });
+const byId = (testID: string) =>
+  view.root.findAll((node) => node.props.testID === testID)[0];
+const press = (testID: string) => act(async () => byId(testID).props.onPress());
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockKind = "track";
+  mockWaves = [
+    { kind: "wave", section: "main", level: "known" },
+    { kind: "starred", section: "now", level: "known" },
+    { kind: "track", section: "choose", level: "known" },
+    { kind: "new-kind", section: "choose", title: "Later" },
+  ];
+  useRecommenderBase.setState({ recentWaves: [], requestWave: null });
+});
+afterEach(() => act(() => view.unmount()));
+
+test("lists the waves it can start, and leaves out ones it can't", async () => {
+  show(<WavesScreen />);
+  expect(byId("wave-new-kind")).toBeUndefined();
+  await press("wave-track");
+  expect(mockNavigate).toHaveBeenCalledWith({
+    pathname: "/wave-pick",
+    params: { kind: "track" },
+  });
+  await press("wave-starred-play");
+  expect(mockStart).toHaveBeenCalledWith(
+    { kind: "starred" },
+    "app.wave.kinds.starred.title",
+  );
+});
+
+test("a recent wave goes on if it is the last one, else is ordered again", async () => {
+  const label = "Kino — Groza";
+  const requestWave = {
+    portionId: "p1",
+    kind: "track",
+    label,
+    about: TRACK,
+  } as const;
+  useRecommenderBase.setState({
+    recentWaves: [{ label, about: TRACK }],
+    requestWave,
+  });
+  show(<WavesScreen />);
+  await press("wave-recent");
+  expect(mockPlayRequest).toHaveBeenCalledWith(requestWave);
+  act(() => {
+    useRecommenderBase.setState({ requestWave: null });
+  });
+  await press("wave-recent");
+  expect(mockStart).toHaveBeenCalledWith(TRACK, label);
+});
+
+test("the settings save the level before the wave is started", async () => {
+  show(<WavesScreen />);
+  let saved = () => {};
+  mockSaveLevel.mockReturnValue(
+    new Promise<void>((resolve) => {
+      saved = resolve;
+    }),
+  );
+  await press("wave-starred-settings");
+  await press("wave-level-rare");
+  expect(mockSaveLevel).toHaveBeenCalledWith({
+    kind: "starred",
+    level: "rare",
+  });
+  await act(async () => void byId("wave-settings-start").props.onPress());
+  expect(mockStart).not.toHaveBeenCalled();
+  await act(async () => saved());
+  expect(mockStart).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ["track", "Kino — Groza", TRACK],
+  ["artist", "Kino", { kind: "artist", artist: "Kino" }],
+])("starts a wave from the %s found", async (kind, label, about) => {
+  jest.useFakeTimers();
+  mockKind = kind;
+  show(<WavePickScreen />);
+  expect(byId("wave-pick-result")).toBeUndefined();
+  act(() => byId("wave-pick-input").props.onChangeText("kino"));
+  act(() => jest.runOnlyPendingTimers());
+  await press("wave-pick-result");
+  jest.useRealTimers();
+  expect(mockStart).toHaveBeenCalledWith(about, label);
+  expect(mockReplace).toHaveBeenCalledWith("/wave");
+});

@@ -476,6 +476,46 @@
 				"none": "Start a wave from the menu of a track or an artist.",
 				"progress": "{{ready}} of {{total}} ready",
 				"retry": "Try again",
+				"all": "All waves",
+				"screenTitle": "Waves",
+				"start": "Start",
+				"restartOwed": "The service didn't answer. New tracks will be asked for again near the end of the wave.",
+				"onTheWay_one": "{{count}} more track on its way",
+				"onTheWay_other": "{{count}} more tracks on their way",
+				"sections": {
+					"now": "Start right away",
+					"choose": "Choose where to start from",
+					"recent": "Recent"
+				},
+				"kinds": {
+					"wave": {
+						"title": "My Wave",
+						"description": "New tracks based on what you play and your favorite artists"
+					},
+					"starred": {
+						"title": "Similar to favorites",
+						"description": "New tracks similar to your favorite songs, artists and albums"
+					},
+					"track": {
+						"title": "By track",
+						"description": "New tracks similar to a song you choose",
+						"find": "Find a song"
+					},
+					"artist": {
+						"title": "By artist",
+						"description": "Songs by an artist you choose and new tracks similar to them",
+						"find": "Find an artist"
+					}
+				},
+				"levelTitle": "What to pick",
+				"levels": {
+					"known": "Well known",
+					"mixed": "Mixed",
+					"rare": "Rare"
+				},
+				"levelHint": "Remembered for this wave",
+				"levelHintMine": "Remembered for this wave. Tracks already picked stay in it.",
+				"levelError": "The setting couldn't be saved. Check the connection to the service.",
 				"states": {
 					"waiting": "Waiting",
 					"searching": "Searching",
@@ -2680,6 +2720,7 @@
 					"wavePreparing": "Looking for new tracks. The wave starts once the first one is downloaded, usually within a few minutes.",
 					"waveNothingFound": "The recommendation service didn't find anything new to play. Try again a little later.",
 					"waveFailed": "Couldn't start the wave. Check the connection to your music server and the recommendation service.",
+					"waveRestartLater": "The recommendation service didn't answer. New tracks will be asked for again near the end of the wave.",
 					"waveNotConnected": "Connect the recommendation service first: Settings → Integrations → Recommendation service."
 				},
 				"original": "Original",

@@ -26,12 +26,14 @@ const NOTICE_KEY: Record<PlaybackNoticeCode, string> = {
   WAVE_PREPARING: "app.player.notices.wavePreparing",
   WAVE_NOTHING_FOUND: "app.player.notices.waveNothingFound",
   WAVE_FAILED: "app.player.notices.waveFailed",
+  WAVE_RESTART_LATER: "app.player.notices.waveRestartLater",
   WAVE_NOT_CONNECTED: "app.player.notices.waveNotConnected",
 };
 
 const INFO_NOTICES = new Set<PlaybackNoticeCode>([
   "REMOTE_RELAY_FALLBACK",
   "WAVE_PREPARING",
+  "WAVE_RESTART_LATER",
 ]);
 
 export default function PlaybackNoticeToast() {

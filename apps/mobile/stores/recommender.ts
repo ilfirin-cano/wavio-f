@@ -35,7 +35,22 @@ export type RequestWave = {
   label: string;
   // What to order it with again.
   about?: WaveAbout;
+  // The order to start it over that the service has not confirmed yet.
+  owedRequest?: string;
 };
+
+// The listener's own wave being started over. Its playlist empties before the
+// first new track is there, so until then the queue is not matched to it.
+export type WaveRestart = {
+  playlistId: string;
+  request: string;
+  // Empty until the service has confirmed the order.
+  portionId: string;
+  at: number;
+};
+
+// A wave that can be asked for again.
+export type RecentWave = { label: string; about: WaveAbout };
 
 // Connection to the self-hosted recommendation service, per (server, user): it
 // downloads into the library of one music server.
@@ -52,10 +67,15 @@ interface RecommenderStore {
   requestWave: RequestWave | null;
   // Positions of its portion that are in the queue already.
   requestQueued: number[];
+  recentWaves: RecentWave[];
+  restart: WaveRestart | null;
   // The wave being waited for, with nothing to play yet. Not persisted.
   preparing: WaveKind | null;
   setRequestWave: (wave: RequestWave) => void;
   setRequestQueued: (positions: number[]) => void;
+  setRequestOwed: (request: string | undefined) => void;
+  rememberWave: (wave: RecentWave) => void;
+  setRestart: (restart: WaveRestart | null) => void;
   setPreparing: (preparing: WaveKind | null) => void;
   setReport: (report: PortionReport | null) => void;
   setConfig: (config: { serverUrl: string; apiKey: string }) => void;
@@ -79,6 +99,8 @@ const initialState = {
   report: null as PortionReport | null,
   requestWave: null as RequestWave | null,
   requestQueued: [] as number[],
+  recentWaves: [] as RecentWave[],
+  restart: null as WaveRestart | null,
   preparing: null as WaveKind | null,
 };
 
@@ -89,6 +111,10 @@ const without = <T>(record: Record<string, T>, id: string) => {
 };
 
 const MAX_OVERTAKEN = 30;
+const MAX_RECENT_WAVES = 10;
+
+const isSameAbout = (a: WaveAbout, b: WaveAbout) =>
+  JSON.stringify(a) === JSON.stringify(b);
 
 function overtakenBy(portionId: string, previous: OpenPortion | undefined) {
   if (!previous) return [];
@@ -113,6 +139,24 @@ const useRecommenderBase = create<RecommenderStore>()(
       setRequestQueued: (requestQueued) => {
         set({ requestQueued });
       },
+      setRequestOwed: (owedRequest) => {
+        set(({ requestWave }) => ({
+          requestWave: requestWave && { ...requestWave, owedRequest },
+        }));
+      },
+      rememberWave: (wave) => {
+        set((state) => ({
+          recentWaves: [
+            wave,
+            ...state.recentWaves.filter(
+              ({ about }) => !isSameAbout(about, wave.about),
+            ),
+          ].slice(0, MAX_RECENT_WAVES),
+        }));
+      },
+      setRestart: (restart) => {
+        set({ restart });
+      },
       setPreparing: (preparing) => {
         set({ preparing });
       },
@@ -126,6 +170,7 @@ const useRecommenderBase = create<RecommenderStore>()(
           apiKey,
           openPortions: serverUrl === state.serverUrl ? state.openPortions : {},
           requestWave: serverUrl === state.serverUrl ? state.requestWave : null,
+          restart: serverUrl === state.serverUrl ? state.restart : null,
         }));
       },
       setConnected: (isConnected) => {
@@ -140,6 +185,8 @@ const useRecommenderBase = create<RecommenderStore>()(
         set((state) => ({
           linkedPlaylists: without(state.linkedPlaylists, playlistId),
           openPortions: without(state.openPortions, playlistId),
+          restart:
+            state.restart?.playlistId === playlistId ? null : state.restart,
         }));
       },
       openPortion: (playlistId, portionId) => {
@@ -208,6 +255,7 @@ const useRecommenderBase = create<RecommenderStore>()(
           isConnected: false,
           openPortions: {},
           requestWave: null,
+          restart: null,
           report: null,
         });
       },
@@ -226,6 +274,8 @@ const useRecommenderBase = create<RecommenderStore>()(
         openPortions: state.openPortions,
         requestWave: state.requestWave,
         requestQueued: state.requestQueued,
+        recentWaves: state.recentWaves,
+        restart: state.restart,
       }),
     },
   ),

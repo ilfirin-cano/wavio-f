@@ -40,6 +40,8 @@ export type PlaybackNoticeCode =
   | "WAVE_NOTHING_FOUND"
   /** The wave couldn't be played or ordered. */
   | "WAVE_FAILED"
+  /** The wave couldn't be started over now; it is asked for again near its end. */
+  | "WAVE_RESTART_LATER"
   /** The recommendation service isn't set up on this device. */
   | "WAVE_NOT_CONNECTED";
 

@@ -8,7 +8,10 @@ import {
   setBackgroundTimeout,
 } from "@/services/backgroundTimer";
 import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
-import { followPlayingRequestWave } from "@/services/recommender/playWave";
+import {
+  continueRestart,
+  followPlayingRequestWave,
+} from "@/services/recommender/playWave";
 import { topUpQueue } from "@/services/recommender/topUp";
 import useQueue from "@/stores/queue";
 import { logError } from "@/utils/log";
@@ -56,9 +59,11 @@ export function startQueueAutoUpdate(): () => void {
     } finally {
       running = false;
     }
-    topUpQueue().catch((error) =>
-      logError("[recommender] top up failed:", error),
-    );
+    if (!continueRestart()) {
+      topUpQueue().catch((error) =>
+        logError("[recommender] top up failed:", error),
+      );
+    }
     schedule();
   };
 

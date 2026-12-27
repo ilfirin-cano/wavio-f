@@ -55,6 +55,8 @@ import PlayPauseButton from "@/components/PlayPauseButton";
 import MoveToFolderSheet from "@/components/playlistFolders/MoveToFolderSheet";
 import SaveGeneratedPlaylistDialog from "@/components/playlists/SaveGeneratedPlaylistDialog";
 import RichText from "@/components/RichText";
+import MyWaveArrivals from "@/components/recommender/MyWaveArrivals";
+import MyWaveRestartButton from "@/components/recommender/MyWaveRestartButton";
 import ShuffleToggle from "@/components/ShuffleToggle";
 import SortOptionsSheet, {
   useSortFieldLabel,
@@ -109,6 +111,7 @@ import { isNotFoundError } from "@/services/notFound";
 import type { Child } from "@/services/openSubsonic/types";
 import { playTracks, togglePlayPause } from "@/services/player";
 import { refreshSnapshot } from "@/services/playlistSnapshot";
+import { WAVE_NAME } from "@/services/recommender/wavePlaylist";
 import useApp from "@/stores/app";
 import usePlaylists, { type PlaylistSortType } from "@/stores/playlists";
 import useQueue, { type QueueSource } from "@/stores/queue";
@@ -373,6 +376,8 @@ export default function PlaylistDetail() {
   const canTopUp = useRecommender((store) => store.isConnected);
   const isToppedUp = useRecommender((store) => !!store.linkedPlaylists[id]);
   const linkPlaylist = useRecommender((store) => store.linkPlaylist);
+  // Any playlist can be topped up; the service fills only this one itself.
+  const isMyWave = canTopUp && playlistData?.playlist?.name === WAVE_NAME;
   const unlinkPlaylist = useRecommender((store) => store.unlinkPlaylist);
   const handleTopUpPress = () => {
     bottomSheetModalRef.current?.dismiss();
@@ -877,7 +882,7 @@ export default function PlaylistDetail() {
         data={!playlistData ? SKELETON_DATA : data || EMPTY_DATA}
         keyExtractor={keyExtractor}
         renderItem={renderRow}
-        ListEmptyComponent={!playlistData ? null : <EmptyDisplay />}
+        ListEmptyComponent={!playlistData || isMyWave ? null : <EmptyDisplay />}
         ListHeaderComponent={
           <LinearGradient
             colors={[topColor, black]}
@@ -1004,6 +1009,7 @@ export default function PlaylistDetail() {
                   </FadeOutScaleDown>
                 </HStack>
                 <HStack className="items-center gap-x-4">
+                  {isMyWave && <MyWaveRestartButton playlistId={id} />}
                   <ShuffleToggle
                     active={shuffle}
                     onPress={handleShufflePress}
@@ -1045,11 +1051,16 @@ export default function PlaylistDetail() {
           </LinearGradient>
         }
         ListFooterComponent={
-          <VStack className="my-6 px-6">
-            <Text className="text-white font-bold">
-              {`${t("app.shared.songCount", { count: playlistData?.playlist.songCount ?? 0 })} `}{" "}
-              ⦁ {formatDuration(playlistData?.playlist.duration || 0)}
-            </Text>
+          <VStack>
+            {isMyWave && (
+              <MyWaveArrivals playlistId={id} isEmpty={!data?.length} />
+            )}
+            <VStack className="my-6 px-6">
+              <Text className="text-white font-bold">
+                {`${t("app.shared.songCount", { count: playlistData?.playlist.songCount ?? 0 })} `}{" "}
+                ⦁ {formatDuration(playlistData?.playlist.duration || 0)}
+              </Text>
+            </VStack>
           </VStack>
         }
         contentContainerStyle={{

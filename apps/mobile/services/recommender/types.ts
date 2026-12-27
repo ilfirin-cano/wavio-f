@@ -32,6 +32,13 @@ export type WaveOrder = {
   source?: WaveSource;
   // Without it the order is for the listener's own wave.
   about?: WaveAbout;
+  // Starts the listener's own wave over instead of adding to it.
+  fresh?: boolean;
+  // Tracks left in the queue: with music ahead the service takes its time to
+  // pick better ones.
+  ahead?: number;
+  // The order's own id. The service carries one out only once.
+  request?: string;
 };
 
 export type PortionOrdered = {
@@ -59,6 +66,8 @@ export type PortionItem = {
   percent: number | null;
   // The song's id in Navidrome, set once `state` is "ready".
   navidrome_id: string | null;
+  // When it became new for the wave, in seconds. Unset before service 0.0.29.
+  added?: number | null;
   reason: string | null;
 };
 
@@ -73,4 +82,31 @@ export type Portion = {
   paused: boolean;
   slskd_error: string | null;
   navidrome_error: string | null;
+};
+
+// What is in the listener's own wave, whoever ordered it.
+export type MyWaveState = {
+  portion: string | null;
+  picking: boolean;
+  paused: boolean;
+  problem: string | null;
+  tracks: { navidrome_id: string; added: number }[];
+  pending: Pick<
+    PortionItem,
+    "artist" | "title" | "source" | "state" | "percent"
+  >[];
+};
+
+export type WaveInfo = {
+  // "wave" is the listener's own, the rest are requested ones.
+  kind: string;
+  title: string;
+  description: string;
+  section: "main" | "now" | "choose";
+  level: WaveLevel;
+};
+
+export type WaveCatalog = {
+  waves: WaveInfo[];
+  levels: { id: WaveLevel; title: string }[];
 };

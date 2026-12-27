@@ -10,6 +10,11 @@ import {
 } from "@/services/playback/queueFeed";
 import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
 import { RECOMMENDER_FEEDS, TOP_UP_BELOW } from "@/services/recommender/feeds";
+import {
+  isRefusal,
+  newRequestId,
+  placeOrder,
+} from "@/services/recommender/ordering";
 import type { Portion, PortionItemState } from "@/services/recommender/types";
 import { currentAuthScope } from "@/stores/auth";
 import { withoutHidden, withoutUnrecommended } from "@/stores/hiddenTracks";
@@ -26,6 +31,8 @@ const SLOW_POLL_MS = 15_000;
 // The next track start picks an unfinished portion up again.
 const GIVE_UP_AFTER_MS = 60 * 60_000;
 const MAX_FAILED_POLLS = 20;
+// With nothing left to play the wait for a silent service is cut short.
+export const FAILED_POLLS_AT_END = 3;
 // A new order doesn't wait for the last few stragglers of the previous one, nor
 // for a portion where nothing moves (searches being retried, a peer that keeps
 // a download waiting), nor for a slow one beyond the last limit. What they
@@ -50,9 +57,12 @@ const countUnfinished = (portion: Portion) =>
 
 // The playlist whose portion is being ordered or waited for right now.
 let working: { scope: string; playlistId: string } | null = null;
-// The playlist whose last order didn't go through: endless playback may carry
-// on from it, if the listener has that on.
+// The playlist the service has nothing for, or can't be reached for with no
+// track left: endless playback may carry on from it, if the listener has that on.
 let failedPlaylistId: string | null = null;
+// An order nothing was heard back about. Asked again at the next track start,
+// under the same id, in case the service has it.
+let unconfirmed: { playlistId: string; request: string } | null = null;
 // A track has started since the last order, so another one may be due.
 let trackStarted = false;
 
@@ -72,6 +82,10 @@ function isWorkingOn(playlistId: string): boolean {
 function tracksAhead(): number {
   const { queue, currentIndex } = useQueue.getState();
   return currentIndex == null ? 0 : queue.length - 1 - currentIndex;
+}
+
+export function noteOrderFailed(playlistId: string) {
+  failedPlaylistId = playlistId;
 }
 
 const hasFile = (state: PortionItemState) =>
@@ -206,6 +220,10 @@ async function followPortion(
         : undefined;
       if (status === 404) return "finished";
       failedPolls += 1;
+      if (failedPolls >= FAILED_POLLS_AT_END && tracksAhead() === 0) {
+        failedPlaylistId = playlistId;
+        return "suspended";
+      }
       if (status === 401 || failedPolls >= MAX_FAILED_POLLS) return "suspended";
     }
     if (!stillWanted()) break;
@@ -261,12 +279,23 @@ async function followPortion(
   return "suspended";
 }
 
-async function orderPortion(playlistId: string): Promise<string | null> {
+async function orderPortion(
+  playlistId: string,
+  stillWanted: () => boolean,
+): Promise<string | null> {
   const feed = useRecommenderBase.getState().linkedPlaylists[playlistId];
   const scope = currentAuthScope();
   const { serverUrl } = useRecommenderBase.getState();
+  if (unconfirmed?.playlistId !== playlistId) {
+    unconfirmed = { playlistId, request: newRequestId() };
+  }
+  const { request } = unconfirmed;
   try {
-    const { id } = await RECOMMENDER_FEEDS[feed].order();
+    const { id } = await placeOrder(
+      () => RECOMMENDER_FEEDS[feed].order({ ahead: tracksAhead(), request }),
+      stillWanted,
+    );
+    unconfirmed = null;
     const store = useRecommenderBase.getState();
     if (
       scope !== currentAuthScope() ||
@@ -279,7 +308,8 @@ async function orderPortion(playlistId: string): Promise<string | null> {
     store.openPortion(playlistId, id);
     return id;
   } catch (error) {
-    failedPlaylistId = playlistId;
+    if (isRefusal(error)) unconfirmed = null;
+    if (isRefusal(error) || tracksAhead() === 0) failedPlaylistId = playlistId;
     useRecommenderBase.getState().setReport({
       picked: 0,
       downloaded: 0,
@@ -321,7 +351,7 @@ export async function topUpQueue(): Promise<void> {
         }
         if (!stillWanted()) return;
         trackStarted = false;
-        portionId = await orderPortion(playlistId);
+        portionId = await orderPortion(playlistId, stillWanted);
         if (!portionId || !stillWanted()) return;
       }
       const outcome = await followPortion(playlistId, portionId, stillWanted);

@@ -29,6 +29,8 @@ export default function SearchLayout() {
       <Stack.Screen name="tracks/[id]/similar" />
       <Stack.Screen name="mix" />
       <Stack.Screen name="wave" />
+      <Stack.Screen name="waves" />
+      <Stack.Screen name="wave-pick" />
       <Stack.Screen name="settings/index" />
       <Stack.Screen name="settings/[section]" />
       <Stack.Screen name="downloaders/lidarr" />

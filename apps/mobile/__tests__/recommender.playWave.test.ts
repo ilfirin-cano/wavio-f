@@ -49,6 +49,11 @@ jest.mock("@/services/recommender", () => ({
   extendWave: jest.fn(),
   fetchWave: jest.fn(),
 }));
+let mockAddedAt = new Map<string, number>();
+jest.mock("@/services/recommender/myWave", () => ({
+  ...jest.requireActual("@/services/recommender/myWave"),
+  readAddedAt: async () => mockAddedAt,
+}));
 let mockPlaying = false;
 jest.mock("@/hooks/player/playbackSnapshot", () => ({
   getPlaybackSnapshot: () => ({ playing: mockPlaying }),
@@ -78,11 +83,14 @@ import {
 } from "@/services/playback/queueFeed";
 import { extendWave, fetchWave, orderWave } from "@/services/recommender";
 import {
+  continueRestart,
   followPlayingRequestWave,
   keepRequestWaveGoing,
   playMyWave,
   playRequestWave,
   requestSource,
+  restartMyWave,
+  restartRequestWave,
   startRequestWave,
 } from "@/services/recommender/playWave";
 import { splitWave } from "@/services/recommender/wavePlaylist";
@@ -141,6 +149,7 @@ beforeEach(async () => {
   mockPlaying = false;
   mockHasPlaylist = true;
   mockEntries = [];
+  mockAddedAt = new Map();
   order.mockResolvedValue({ id: "p1", started: true });
   extend.mockResolvedValue({ id: "p1", started: false });
   useQueue.getState().clearQueue();
@@ -162,6 +171,15 @@ test("fresh tracks are the unplayed ones after the last played", () => {
   expect(ids("a b")).toEqual(["", "a b"]);
   expect(ids("a+ b c+")).toEqual(["a c", "b"]);
   expect(ids("a+")).toEqual(["a", ""]);
+});
+
+test("a track that came back is new until it is played again", () => {
+  const later = new Map([["b", played.getTime() + 1000]]);
+  const { heard, fresh } = splitWave(songs("a+ b+ c"), later);
+  expect(heard.map(({ id }) => id)).toEqual(["a"]);
+  expect(fresh.map(({ id }) => id)).toEqual(["b", "c"]);
+  const earlier = new Map([["b", played.getTime() - 1000]]);
+  expect(splitWave(songs("a+ b+ c"), earlier).fresh).toHaveLength(1);
 });
 
 test("plays on from the first track not heard, replacing what plays", async () => {
@@ -250,9 +268,10 @@ test("a requested wave follows the playing track and what was queued by hand", a
   await startRequestWave(about as never, "Кино — Группа крови");
   expect(order).toHaveBeenCalledWith({
     limit: 15,
-    level: "known",
     source: "all",
     about,
+    ahead: 0,
+    request: expect.any(String),
   });
   await settle();
   expect(queue()).toEqual({
@@ -336,8 +355,136 @@ test("going back to a requested wave plays it at once", async () => {
   expect(queue()).toEqual({ ids: "n1 n2", current: "n1", source: "Кино" });
 });
 
-const playWaveFromQueue = (ids: string, queued: number[]) => {
-  const wave = { portionId: "p1", kind: "artist", label: "Кино" } as const;
+const answered = (status: number) =>
+  Object.assign(new Error(String(status)), {
+    isAxiosError: true,
+    response: { status },
+  });
+
+const playMyWaveFromQueue = (ids: string) => {
+  useRecommenderBase.setState({ linkedPlaylists: { pl: "wave" } });
+  useQueue
+    .getState()
+    .playNow(
+      songs(ids) as QueueTrack[],
+      0,
+      { type: "playlist", id: "pl", name: "Моя волна" },
+      false,
+    );
+  mockPlaying = true;
+};
+
+test("a wave started over cuts in with its first new track", async () => {
+  playMyWaveFromQueue("a b c");
+  let seen = "";
+  fetchPortion
+    .mockResolvedValueOnce(portion({ n1: "downloading", n2: "waiting" }))
+    .mockResolvedValue(portion({ n1: "ready", n2: "waiting" }));
+  mockOnSleep = () => {
+    seen = `${queue().ids}|${useRecommenderBase.getState().restart?.portionId}`;
+  };
+  restartMyWave("pl");
+  restartMyWave("pl");
+  await settle();
+  expect(order).toHaveBeenCalledTimes(1);
+  expect(order.mock.calls[0][0]).toMatchObject({ fresh: true, ahead: 0 });
+  expect(seen).toBe("a b c|p1");
+  expect(queue()).toEqual({ ids: "n1", current: "n1", source: "Моя волна" });
+  expect(useRecommenderBase.getState()).toMatchObject({
+    restart: null,
+    preparing: null,
+    openPortions: { pl: { id: "p1", handled: [1] } },
+  });
+});
+
+test("a wave started over doesn't interrupt music chosen meanwhile", async () => {
+  playMyWaveFromQueue("a b");
+  fetchPortion
+    .mockResolvedValueOnce(portion({ n1: "waiting" }))
+    .mockResolvedValue(portion({ n1: "ready" }));
+  mockOnSleep = () => listenTo("x y");
+  restartMyWave("pl");
+  await settle();
+  expect(queue()).toMatchObject({ ids: "x y", current: "x" });
+});
+
+test("an unanswered restart is retried, then kept for the end of the wave", async () => {
+  const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+  playMyWaveFromQueue("a b c d e f g");
+  order.mockRejectedValue(new Error("Network Error"));
+  restartMyWave("pl");
+  await settle();
+  expect(order).toHaveBeenCalledTimes(3);
+  expect(notice()).toBe("WAVE_RESTART_LATER");
+  const { request } = order.mock.calls[0][0];
+  expect(useRecommenderBase.getState().restart).toMatchObject({
+    request,
+    portionId: "",
+  });
+  expect(continueRestart()).toBe(true);
+  await settle();
+  expect(order).toHaveBeenCalledTimes(3);
+  // Four tracks from the end it is asked for again, as the same order.
+  useQueue.setState({ currentIndex: 3 });
+  order.mockResolvedValue({ id: "p1", started: true });
+  fetchPortion.mockResolvedValue(portion({ n1: "ready" }, true));
+  expect(continueRestart()).toBe(true);
+  await settle();
+  expect(order).toHaveBeenCalledTimes(4);
+  expect(order.mock.calls[3][0].request).toBe(request);
+  // Nobody has just pressed the button, so the song plays to its end.
+  expect(queue()).toMatchObject({ ids: "a b c d n1", current: "d" });
+  expect(continueRestart()).toBe(false);
+  quiet.mockRestore();
+});
+
+test("a refused restart is dropped", async () => {
+  const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+  playMyWaveFromQueue("a");
+  order.mockRejectedValue(answered(400));
+  restartMyWave("pl");
+  await settle();
+  expect(order).toHaveBeenCalledTimes(1);
+  expect(notice()).toBe("WAVE_FAILED");
+  expect(useRecommenderBase.getState().restart).toBeNull();
+  quiet.mockRestore();
+});
+
+test("a requested wave started over keeps the old one until it is taken", async () => {
+  const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+  const about = { kind: "artist", artist: "Кино" } as const;
+  const wave = {
+    portionId: "old",
+    kind: "artist",
+    label: "Кино",
+    about,
+  } as const;
+  useRecommenderBase.getState().setRequestWave(wave);
+  useQueue
+    .getState()
+    .playNow(songs("o1 o2") as QueueTrack[], 0, requestSource(wave), false);
+  mockPlaying = true;
+  order.mockRejectedValue(new Error("Network Error"));
+  restartRequestWave(wave);
+  await settle();
+  expect(notice()).toBe("WAVE_RESTART_LATER");
+  const kept = useRecommenderBase.getState().requestWave;
+  expect(kept).toMatchObject({ portionId: "old" });
+  expect(kept?.owedRequest).toBe(order.mock.calls[0][0].request);
+  order.mockResolvedValue({ id: "p1", started: true });
+  fetchPortion.mockResolvedValue(portion({ n1: "ready" }, true));
+  if (kept) restartRequestWave(kept);
+  await settle();
+  expect(queue()).toEqual({ ids: "n1", current: "n1", source: "Кино" });
+  expect(useRecommenderBase.getState().requestWave).toEqual({
+    ...wave,
+    portionId: "p1",
+  });
+  quiet.mockRestore();
+});
+
+const playWaveFromQueue = (ids: string, queued: number[], portionId = "p1") => {
+  const wave = { portionId, kind: "artist", label: "Кино" } as const;
   useRecommenderBase.getState().setRequestWave(wave);
   useRecommenderBase.getState().setRequestQueued(queued);
   useQueue
@@ -391,13 +538,17 @@ test("a track started near the end of the wave orders more of it", async () => {
   followPlayingRequestWave();
   await settle();
   expect(extend).toHaveBeenCalledTimes(1);
-  expect(extend).toHaveBeenCalledWith("p1", undefined);
+  expect(extend).toHaveBeenCalledWith("p1", {
+    about: undefined,
+    ahead: 0,
+    request: expect.any(String),
+  });
   expect(queue().ids).toBe("n1 n2");
 });
 
 test("a service that can't extend the wave is asked once per track", async () => {
   playWaveFromQueue("n1", [1]);
-  extend.mockRejectedValue(new Error("404"));
+  extend.mockRejectedValue(answered(404));
   const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
   fetchPortion.mockResolvedValue(portion({ n1: "ready" }, true));
   followPlayingRequestWave();
@@ -407,4 +558,37 @@ test("a service that can't extend the wave is asked once per track", async () =>
   // Endless playback may take over.
   expect(feedOwnsQueue()).toBe(false);
   quiet.mockRestore();
+});
+
+test("without an answer the wave keeps the queue until its last track", async () => {
+  const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+  playWaveFromQueue("n1 n2", [1, 2], "silent");
+  extend.mockRejectedValue(new Error("Network Error"));
+  fetchPortion.mockResolvedValue(portion(ready(2), true));
+  followPlayingRequestWave();
+  await settle();
+  expect(extend).toHaveBeenCalledTimes(3);
+  expect(feedOwnsQueue()).toBe(true);
+  useQueue.setState({ currentIndex: 1 });
+  followPlayingRequestWave();
+  await settle();
+  expect(feedOwnsQueue()).toBe(false);
+  const requests = extend.mock.calls.map(([, details]) => details.request);
+  expect(new Set(requests).size).toBe(1);
+  quiet.mockRestore();
+});
+
+test("track and artist waves are remembered, the newest first", async () => {
+  fetchPortion.mockResolvedValue(portion({}, true));
+  const kino = { kind: "artist", artist: "Кино" } as const;
+  const aria = { kind: "artist", artist: "Ария" } as const;
+  await startRequestWave(kino, "Кино");
+  await startRequestWave(aria, "Ария");
+  await startRequestWave({ kind: "starred" }, "Favorites");
+  await startRequestWave(kino, "Кино");
+  await settle();
+  expect(useRecommenderBase.getState().recentWaves).toEqual([
+    { label: "Кино", about: kino },
+    { label: "Ария", about: aria },
+  ]);
 });

@@ -21,6 +21,8 @@ export default function HomeLayout() {
       <Stack.Screen name="tracks/[id]/similar" />
       <Stack.Screen name="mix" />
       <Stack.Screen name="wave" />
+      <Stack.Screen name="waves" />
+      <Stack.Screen name="wave-pick" />
       <Stack.Screen name="most-played-tracks" />
       <Stack.Screen name="internet-radio-stations/index" />
       <Stack.Screen name="internet-radio-stations/favorites" />

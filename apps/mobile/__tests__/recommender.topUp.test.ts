@@ -64,6 +64,11 @@ const start = (count: number, id = "wave") =>
     { type: "playlist", id, name: id },
     false,
   );
+const answered = (status: number) =>
+  Object.assign(new Error("answered"), {
+    isAxiosError: true,
+    response: { status },
+  });
 const portion = (
   items: Record<number, string | null>,
   extra: Record<string, unknown> = {},
@@ -95,14 +100,15 @@ beforeEach(() => {
   });
 });
 
-test("orders 15 known tracks from all sources with fewer than five left", async () => {
+test("orders 15 tracks from all sources with fewer than five left", async () => {
   fetchPortion.mockResolvedValue(portion({ 1: "n1" }, { done: true }));
   start(5);
   await topUpQueue();
   expect(order).toHaveBeenCalledWith({
     limit: 15,
-    level: "known",
     source: "all",
+    ahead: 4,
+    request: expect.any(String),
   });
   expect(ids()).toEqual(["t0", "t1", "t2", "t3", "t4", "n1"]);
   expect(useQueue.getState().queue[5].autoQueued).toBe(true);
@@ -232,12 +238,32 @@ test("retries a track the music server could not be asked about", async () => {
 test("a failed order gives the queue back and ends the wait", async () => {
   const settled = jest.fn();
   onQueueFeedSettled(settled);
-  order.mockRejectedValue(new Error("down"));
+  order.mockRejectedValue(answered(400));
   const error = jest.spyOn(console, "error").mockImplementation(() => {});
   start(2);
   await topUpQueue();
   error.mockRestore();
+  expect(order).toHaveBeenCalledTimes(1);
   expect(settled).toHaveBeenCalled();
+  expect(feedOwnsQueue()).toBe(false);
+});
+
+test("an unanswered order is repeated, then kept for the next track", async () => {
+  order.mockRejectedValue(new Error("down"));
+  const error = jest.spyOn(console, "error").mockImplementation(() => {});
+  useRecommenderBase.setState({ linkedPlaylists: { silent: "wave" } });
+  start(2, "silent");
+  await topUpQueue();
+  expect(order).toHaveBeenCalledTimes(3);
+  expect(feedOwnsQueue()).toBe(true);
+
+  useQueue.setState({ currentIndex: 1 });
+  await topUpQueue();
+  error.mockRestore();
+  expect(order).toHaveBeenCalledTimes(6);
+  const requests = order.mock.calls.map(([details]) => details.request);
+  expect(new Set(requests).size).toBe(1);
+  // Nothing is left to play, so endless playback may take over.
   expect(feedOwnsQueue()).toBe(false);
 });
 

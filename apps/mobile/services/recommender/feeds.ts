@@ -1,5 +1,9 @@
 import { fetchWave, orderWave } from "@/services/recommender";
-import type { Portion, PortionOrdered } from "@/services/recommender/types";
+import type {
+  Portion,
+  PortionOrdered,
+  WaveOrder,
+} from "@/services/recommender/types";
 
 // What the recommendation service can top a playlist up with. A playlist is
 // tied to one of these by id (stores/recommender.ts); a playlist without a tie
@@ -9,7 +13,9 @@ export type RecommenderFeed = "wave";
 type FeedDefinition = {
   // The name the service gives the playlist, used to tie it up on connecting.
   playlistName: string;
-  order: () => Promise<PortionOrdered>;
+  order: (
+    details: Pick<WaveOrder, "ahead" | "fresh" | "request">,
+  ) => Promise<PortionOrdered>;
   fetch: (portionId: string) => Promise<Portion>;
 };
 
@@ -20,8 +26,9 @@ export const PORTION_SIZE = 15;
 export const RECOMMENDER_FEEDS: Record<RecommenderFeed, FeedDefinition> = {
   wave: {
     playlistName: "Моя волна",
-    order: () =>
-      orderWave({ limit: PORTION_SIZE, level: "known", source: "all" }),
+    // How well known the tracks are is set per wave on the service.
+    order: (details) =>
+      orderWave({ limit: PORTION_SIZE, source: "all", ...details }),
     fetch: fetchWave,
   },
 };

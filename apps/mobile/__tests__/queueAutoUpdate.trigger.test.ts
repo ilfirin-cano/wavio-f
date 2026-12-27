@@ -28,7 +28,9 @@ jest.mock("@/services/queueAutoUpdate/smartPlaylist", () => ({
     mockCalls.push("refresh");
   },
 }));
+let mockRestarting = false;
 jest.mock("@/services/recommender/playWave", () => ({
+  continueRestart: () => mockRestarting,
   followPlayingRequestWave: () => {
     mockCalls.push("wave");
   },
@@ -64,6 +66,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   stop();
+  mockRestarting = false;
   jest.useRealTimers();
 });
 
@@ -97,6 +100,14 @@ test("a queue restored at launch waits for playback", async () => {
   setPlaying(true);
   await settle();
   expect(mockCalls).toEqual(["refresh", "topUp"]);
+});
+
+test("orders nothing else while the wave is being started over", async () => {
+  mockRestarting = true;
+  start("playlist");
+  setPlaying(true);
+  await settle();
+  expect(mockCalls).toEqual(["refresh"]);
 });
 
 test("a requested wave is looked at on every track start", async () => {

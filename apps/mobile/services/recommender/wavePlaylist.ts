@@ -25,16 +25,30 @@ export function findWavePlaylist(
 
 export type WaveSplit = { heard: Child[]; fresh: Child[] };
 
+// Song id → when it became new for the wave, in milliseconds.
+export type AddedAt = ReadonlyMap<string, number>;
+
+// The wave brings tracks back some days after they were heard, so a play counts
+// only when it is later than that.
+function isHeard({ id, played }: Child, addedAt?: AddedAt): boolean {
+  if (!played) return false;
+  const added = addedAt?.get(id);
+  return added == null || new Date(played).getTime() > added;
+}
+
 // What is still to be heard: the unplayed tracks after the last played one.
 // Those skipped on the way there only come back when nothing newer is left.
-export function splitWave(songs: Child[]): WaveSplit {
+export function splitWave(songs: Child[], addedAt?: AddedAt): WaveSplit {
+  const heard = songs.map((song) => isHeard(song, addedAt));
   let lastPlayed = -1;
-  songs.forEach((song, index) => {
-    if (song.played) lastPlayed = index;
+  heard.forEach((wasHeard, index) => {
+    if (wasHeard) lastPlayed = index;
   });
-  const isNewer = (song: Child, index: number) =>
-    index > lastPlayed && !song.played;
-  const isFresh = songs.some(isNewer) ? isNewer : (song: Child) => !song.played;
+  const isNewer = (_: Child, index: number) =>
+    index > lastPlayed && !heard[index];
+  const isFresh = songs.some(isNewer)
+    ? isNewer
+    : (_: Child, index: number) => !heard[index];
   return {
     heard: songs.filter((song, index) => !isFresh(song, index)),
     fresh: songs.filter(isFresh),

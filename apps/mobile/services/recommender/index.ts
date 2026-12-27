@@ -1,11 +1,14 @@
 import axios, { type AxiosRequestConfig } from "axios";
 import { reportError } from "@/services/errorReporting";
 import type {
+  MyWaveState,
   Portion,
   PortionOrdered,
   RecommenderConfig,
   RecommenderStatus,
-  WaveAbout,
+  WaveCatalog,
+  WaveInfo,
+  WaveLevel,
   WaveOrder,
 } from "@/services/recommender/types";
 import { useRecommenderBase } from "@/stores/recommender";
@@ -88,12 +91,15 @@ export const orderWave = (order: WaveOrder) =>
   recommenderRequest<PortionOrdered>("/wave", { method: "POST", data: order });
 
 // Asks for more tracks in the requested wave, in the portion it already has.
-export const extendWave = (portionId: string, about?: WaveAbout) =>
+export const extendWave = (
+  portionId: string,
+  order: Pick<WaveOrder, "about" | "ahead" | "request"> = {},
+) =>
   recommenderRequest<PortionOrdered>(
     `/wave/${encodeURIComponent(portionId)}/more`,
     {
       method: "POST",
-      data: { about },
+      data: order,
       endpoint: "/wave/:id/more",
       // A service older than 0.0.25 doesn't have it.
       notFoundIsExpected: true,
@@ -103,5 +109,20 @@ export const extendWave = (portionId: string, about?: WaveAbout) =>
 export const fetchWave = (portionId: string) =>
   recommenderRequest<Portion>(`/wave/${encodeURIComponent(portionId)}`, {
     endpoint: "/wave/:id",
+    notFoundIsExpected: true,
+  });
+
+// The three below came with service 0.0.29.
+export const fetchMyWave = () =>
+  recommenderRequest<MyWaveState>("/wave/mine", { notFoundIsExpected: true });
+
+export const fetchWaves = () =>
+  recommenderRequest<WaveCatalog>("/waves", { notFoundIsExpected: true });
+
+export const saveWaveLevel = (kind: string, level: WaveLevel) =>
+  recommenderRequest<WaveInfo>(`/waves/${encodeURIComponent(kind)}`, {
+    method: "PUT",
+    data: { level },
+    endpoint: "/waves/:kind",
     notFoundIsExpected: true,
   });
