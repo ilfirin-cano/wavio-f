@@ -531,6 +531,11 @@
 			},
 			"catalog": {
 				"title": "Found on the internet",
+				"search": "Search the internet: {{query}}",
+				"ordering": "Asking the service for the song…",
+				"startsItself": "Starts by itself once it is here. You can close this screen.",
+				"songCount_one": "{{count}} song",
+				"songCount_other": "{{count}} songs",
 				"empty": "Nothing found on the internet either. Try writing it differently.",
 				"nothingElse": "Nothing besides what is in your library.",
 				"error": "The internet search didn't answer. Tap to try again.",

@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Uniwind } from "uniwind";
 import EmptyDisplay from "@/components/EmptyDisplay";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
+import InternetSearchButton from "@/components/recommender/InternetSearchButton";
 import RecentSearchListItem from "@/components/search/RecentSearchListItem";
 import SearchResultListItem from "@/components/search/SearchResultListItem";
 import { Box } from "@/components/ui/box";
@@ -100,7 +101,7 @@ export default function RecentSearchesScreen() {
     form.setFieldValue("query", "");
   };
 
-  const handleOnSumbit = () => {
+  const handleSubmit = (onInternet = false) => {
     const trimmed = query.trim();
     if (trimmed.length > 0) {
       addRecentSearch({
@@ -112,7 +113,7 @@ export default function RecentSearchesScreen() {
     // Encoded, or the value is cut at the first `&` or `#` — searching "R&B"
     // would arrive at the results screen as "R".
     router.navigate(
-      `/(app)/(tabs)/(search)/search-results?query=${encodeURIComponent(query)}`,
+      `/(app)/(tabs)/(search)/search-results?query=${encodeURIComponent(query)}${onInternet ? "&internet=1" : ""}`,
     );
   };
 
@@ -143,7 +144,7 @@ export default function RecentSearchesScreen() {
                   onChangeText={field.handleChange}
                   onBlur={field.handleBlur}
                   enterKeyHint="search"
-                  onSubmitEditing={handleOnSumbit}
+                  onSubmitEditing={() => handleSubmit()}
                 />
                 {canSearchByRecording && (
                   <InputSlot
@@ -165,6 +166,12 @@ export default function RecentSearchesScreen() {
             )}
           </form.Field>
         </HStack>
+      </Box>
+      <Box className="pt-4">
+        <InternetSearchButton
+          query={query}
+          onPress={() => handleSubmit(true)}
+        />
       </Box>
       <LegendList
         recycleItems

@@ -1,4 +1,5 @@
-const mockOrder = jest.fn();
+const mockDownload = jest.fn();
+const mockNavigate = jest.fn();
 const mockFetch = jest.fn();
 const mockSearch = jest.fn();
 const mockPlay = jest.fn();
@@ -37,17 +38,15 @@ jest.mock("@/hooks/useSettingsToast", () => ({
 jest.mock("@/services/recommender", () => ({
   searchCatalog: (...args: unknown[]) => mockSearch(...args),
   fetchDownloads: () => mockFetch(),
-  orderDownload: (...args: unknown[]) => mockOrder(...args),
 }));
-jest.mock("@/services/recommender/ordering", () => ({ isRefusal: () => true }));
-jest.mock("@/services/backend/browsing", () => ({
-  getSong: async (id: string) => ({ song: { id } }),
+jest.mock("@/services/recommender/playDownload", () => ({
+  DOWNLOADS_QUERY_KEY: ["recommender", "downloads"],
+  isOnItsWay: (state: string) => state === "downloading",
+  downloadAndPlay: (...args: unknown[]) => mockDownload(...args),
+  playSong: (...args: unknown[]) => mockPlay(...args),
 }));
-jest.mock("@/services/player", () => ({
-  playTracks: (...args: unknown[]) => mockPlay(...args),
-}));
-jest.mock("@/utils/childToTrack", () => ({
-  childToTrack: (song: unknown) => song,
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ navigate: mockNavigate }),
 }));
 jest.mock("@/utils/log", () => ({ logError: () => {} }));
 
@@ -116,17 +115,22 @@ afterEach(() => {
   client.clear();
 });
 
-test("downloads a track and shows how it is going", async () => {
+test("orders a track and opens the screen that waits for it", async () => {
   await show();
-  mockOrder.mockResolvedValue({
-    item: download("Groza", "downloading", { percent: 41.6 }),
-    started: true,
-  });
   await act(async () => byId("catalog-download").props.onPress());
-  await settle();
-  expect(mockOrder).toHaveBeenCalledWith("Kino", "Groza");
+  expect(mockDownload).toHaveBeenCalledWith(found("Groza"));
+  expect(mockNavigate).toHaveBeenCalledWith("/downloading");
+});
+
+test("shows how a download is going, and leads back to its screen", async () => {
+  mockFetch.mockResolvedValue(
+    listing(download("Groza", "downloading", { percent: 41.6 })),
+  );
+  await show();
   expect(texts()).toContain("app.wave.states.downloadingPercent 42");
   expect(byId("catalog-download")).toBeUndefined();
+  await act(async () => byId("catalog-result").props.onPress());
+  expect(mockNavigate).toHaveBeenCalledWith("/downloading");
 });
 
 test("plays a track that is there", async () => {
@@ -134,18 +138,17 @@ test("plays a track that is there", async () => {
     listing(download("Groza", "ready", { navidrome_id: "n1" })),
   );
   await show();
+  mockPlay.mockRejectedValue(new Error("offline"));
   await act(async () => byId("catalog-play").props.onPress());
-  expect(mockPlay).toHaveBeenCalledWith([{ id: "n1" }]);
+  expect(mockPlay).toHaveBeenCalledWith("n1");
+  expect(mockDownload).not.toHaveBeenCalled();
+  expect(mockError).toHaveBeenCalledWith("app.catalog.playFailed");
 });
 
-test("offers another try after a miss, and says when it can't be ordered", async () => {
+test("offers another try after a miss", async () => {
   mockFetch.mockResolvedValue(listing(download("Groza", "not_found")));
   await show();
   expect(texts()).toContain("app.catalog.states.not_found");
-  mockOrder.mockRejectedValue(new Error("offline"));
-  await act(async () => byId("catalog-download").props.onPress());
-  await settle();
-  expect(mockError).toHaveBeenCalledWith("app.catalog.orderFailed");
   expect(byId("catalog-download")).toBeDefined();
 });
 

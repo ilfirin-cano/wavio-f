@@ -8,6 +8,7 @@
 // Creation forms whose submit button sits at the bottom of the screen, where the
 // player would cover it.
 const HIDDEN_ROUTES = [
+  "/downloading",
   "/player",
   "/lyrics",
   "/playlists/new",

@@ -1,6 +1,5 @@
 import axios from "axios";
 import { backgroundSleep } from "@/services/backgroundTimer";
-import type { PortionOrdered } from "@/services/recommender/types";
 
 // With the 15 s an unanswered request takes, a bit over a minute in all.
 const RETRY_AFTER_MS = [5_000, 20_000];
@@ -25,10 +24,10 @@ export class OrderUnconfirmedError extends Error {
 // Sends an order until the service confirms it. `send` has to pass the same
 // request id each time: an answer that got lost may belong to an order the
 // service has taken, and the id keeps it from being carried out twice.
-export async function placeOrder(
-  send: () => Promise<PortionOrdered>,
+export async function placeOrder<T extends { id: string }>(
+  send: () => Promise<T>,
   stillWanted: () => boolean = () => true,
-): Promise<PortionOrdered> {
+): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
       const answer = await send();

@@ -443,6 +443,13 @@ export default function AppLayout() {
             <Stack.Screen name="internet-radio-stations/new" />
             <Stack.Screen name="podcast-channels/new" />
             <Stack.Screen
+              name="downloading"
+              options={{
+                animation: "fade_from_bottom",
+                animationDuration: 300,
+              }}
+            />
+            <Stack.Screen
               name="player"
               options={{
                 gestureEnabled: true,

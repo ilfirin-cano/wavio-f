@@ -63,6 +63,7 @@ jest.mock("@/components/PlayPauseButton", () => ({
   default: require("react-native").Pressable,
 }));
 jest.mock("@/components/recommender/MyWaveCard", () => () => null);
+jest.mock("@/components/recommender/DownloadsCard", () => () => null);
 jest.mock("@/components/EmptyDisplay", () => () => null);
 jest.mock("@/components/ErrorDisplay", () => () => null);
 jest.mock("@/components/ImageWithFallback", () => () => null);

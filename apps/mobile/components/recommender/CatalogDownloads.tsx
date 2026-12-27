@@ -1,7 +1,7 @@
+import { useRouter } from "expo-router";
 import Download from "lucide-react-native/icons/download";
 import Play from "lucide-react-native/icons/play";
 import RotateCw from "lucide-react-native/icons/rotate-cw";
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
 import { Uniwind } from "uniwind";
@@ -10,11 +10,16 @@ import CatalogResults from "@/components/recommender/CatalogResults";
 import CatalogRow from "@/components/recommender/CatalogRow";
 import { Box } from "@/components/ui/box";
 import { useSettingsToast } from "@/hooks/useSettingsToast";
-import { useSingleDownloads } from "@/hooks/useSingleDownloads";
-import { getSong } from "@/services/backend/browsing";
-import { playTracks } from "@/services/player";
-import type { CatalogItem, SingleDownload } from "@/services/recommender/types";
-import { childToTrack } from "@/utils/childToTrack";
+import {
+  useDownloadNote,
+  useSingleDownloads,
+} from "@/hooks/useSingleDownloads";
+import {
+  downloadAndPlay,
+  isOnItsWay,
+  playSong,
+} from "@/services/recommender/playDownload";
+import type { CatalogItem } from "@/services/recommender/types";
 import { logError } from "@/utils/log";
 
 type CatalogDownloadsProps = {
@@ -22,81 +27,48 @@ type CatalogDownloadsProps = {
   inLibrary: { artist?: string; title?: string }[];
 };
 
-const NO_KEYS: ReadonlySet<string> = new Set();
-
-// Tracks found outside the library, each with a button that downloads it.
+// Tracks found outside the library, each with a button that downloads it and
+// plays it once it is there.
 export default function CatalogDownloads({
   query,
   inLibrary,
 }: CatalogDownloadsProps) {
   const { t } = useTranslation();
+  const router = useRouter();
   const [white] = Uniwind.getCSSVariable(["--color-white"]) as string[];
-  const { byKey, slskdError, download } = useSingleDownloads();
+  const { byKey, slskdError } = useSingleDownloads();
+  const noteOf = useDownloadNote();
   const { showErrorToast } = useSettingsToast();
-  const [ordering, setOrdering] = useState(NO_KEYS);
 
-  const handleDownload = async (item: CatalogItem) => {
-    setOrdering((keys) => new Set(keys).add(item.key));
-    try {
-      await download(item);
-    } catch (error) {
-      logError("[recommender] ordering a track failed:", error);
-      showErrorToast(t("app.catalog.orderFailed"));
-    } finally {
-      setOrdering((keys) => new Set([...keys].filter((k) => k !== item.key)));
-    }
+  const handleDownload = (item: CatalogItem) => {
+    void downloadAndPlay(item);
+    router.navigate("/downloading");
   };
 
   const handlePlay = async (songId: string) => {
     try {
-      const { song } = await getSong(songId);
-      if (song) playTracks([childToTrack(song)]);
+      await playSong(songId);
     } catch (error) {
       logError("[recommender] playing a downloaded track failed:", error);
       showErrorToast(t("app.catalog.playFailed"));
     }
   };
 
-  const noteOf = ({ state, percent }: SingleDownload) => {
-    if (state === "downloading" && percent != null) {
-      return t("app.wave.states.downloadingPercent", {
-        percent: Math.round(percent),
-      });
-    }
-    switch (state) {
-      case "waiting":
-      case "searching":
-      case "downloading":
-      case "indexing":
-        return t(`app.wave.states.${state}`);
-      case "ready":
-      case "not_found":
-      case "failed":
-        return t(`app.catalog.states.${state}`);
-      default:
-        return undefined;
-    }
-  };
-
   const renderItem = (item: CatalogItem) => {
     const order = byKey.get(item.key);
-    const state = order?.state;
     const songId = order?.navidrome_id;
-    const isBusy =
-      ordering.has(item.key) ||
-      state === "waiting" ||
-      state === "searching" ||
-      state === "downloading" ||
-      state === "indexing";
-    const isReady = state === "ready" && !!songId;
-    const isFailed = state === "not_found" || state === "failed";
+    const isBusy = isOnItsWay(order?.state);
+    const isReady = order?.state === "ready" && !!songId;
+    const isFailed = order?.state === "not_found" || order?.state === "failed";
     const Icon = isReady ? Play : isFailed ? RotateCw : Download;
+    const handlePress = () =>
+      isReady ? void handlePlay(songId) : handleDownload(item);
     return (
       <CatalogRow
         key={item.key}
         item={item}
         note={order && noteOf(order)}
-        onPress={isReady ? () => void handlePlay(songId) : undefined}
+        onPress={isReady || isBusy ? handlePress : undefined}
       >
         {isBusy ? (
           <Box className="p-3">
@@ -106,9 +78,7 @@ export default function CatalogDownloads({
           <FadeOutScaleDown
             testID={isReady ? "catalog-play" : "catalog-download"}
             className="p-3"
-            onPress={() =>
-              void (isReady ? handlePlay(songId) : handleDownload(item))
-            }
+            onPress={handlePress}
           >
             <Icon size={24} color={white} />
           </FadeOutScaleDown>

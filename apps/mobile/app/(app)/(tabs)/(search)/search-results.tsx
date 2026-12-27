@@ -1,5 +1,5 @@
 import { LegendList } from "@legendapp/list/react-native";
-import { useForm } from "@tanstack/react-form";
+import { useForm, useSelector } from "@tanstack/react-form";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import Mic from "lucide-react-native/icons/mic";
@@ -13,6 +13,7 @@ import EmptyDisplay from "@/components/EmptyDisplay";
 import ErrorDisplay from "@/components/ErrorDisplay";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
 import CatalogDownloads from "@/components/recommender/CatalogDownloads";
+import InternetSearchButton from "@/components/recommender/InternetSearchButton";
 import SearchResultListItem from "@/components/search/SearchResultListItem";
 import TabBar, { type TabBarItem } from "@/components/TabBar";
 import TrackListItemSkeleton from "@/components/tracks/TrackListItemSkeleton";
@@ -39,7 +40,12 @@ export default function SearchResultsScreen() {
     "--color-primary-50",
   ]) as string[];
   const { t } = useTranslation();
-  const { query } = useLocalSearchParams<{ query: string }>();
+  const { query, internet } = useLocalSearchParams<{
+    query: string;
+    internet?: string;
+  }>();
+  // Asked for by its button, what the internet has comes before the library.
+  const isInternetFirst = internet === "1";
   const [filter, setFilter] = useState<
     Array<"artists" | "albums" | "playlists" | "songs">
   >([]);
@@ -95,6 +101,8 @@ export default function SearchResultsScreen() {
     },
   });
 
+  const typed = useSelector(form.store, (state) => state.values.query);
+
   // `defaultValues` only seeds the field on mount, but the router reuses this
   // screen when navigating in with a different query — so track the param and
   // push it into the field when it actually changes. Keyed off the param, never
@@ -148,6 +156,12 @@ export default function SearchResultsScreen() {
     router.setParams({ query: trimmed });
   };
 
+  const handleInternetPress = () => {
+    handleSubmitQuery();
+    setActiveTabIndex(0);
+    router.setParams({ query: typed.trim(), internet: "1" });
+  };
+
   const handleFilterPress = (
     type: "artists" | "albums" | "playlists" | "songs",
   ) => {
@@ -157,6 +171,13 @@ export default function SearchResultsScreen() {
         : [...filter, type],
     );
   };
+
+  const onInternet = isLoading ? null : (
+    <CatalogDownloads
+      query={query}
+      inLibrary={data?.searchResult3?.song ?? NO_SONGS}
+    />
+  );
 
   return (
     <Box className="h-full flex-1">
@@ -203,6 +224,11 @@ export default function SearchResultsScreen() {
           </form.Field>
         </HStack>
       </Box>
+      {(!isInternetFirst || typed.trim() !== query.trim()) && (
+        <Box className="mb-6">
+          <InternetSearchButton query={typed} onPress={handleInternetPress} />
+        </Box>
+      )}
       {tabs.length > 1 && (
         <TabBar
           tabs={tabs}
@@ -286,15 +312,19 @@ export default function SearchResultsScreen() {
                   </Box>
                 )
               }
-              ListEmptyComponent={isLoading ? null : <EmptyDisplay />}
+              ListEmptyComponent={
+                isLoading || isInternetFirst ? null : <EmptyDisplay />
+              }
+              ListHeaderComponent={
+                isInternetFirst ? (
+                  <Box className="mb-6">{onInternet}</Box>
+                ) : null
+              }
               ListFooterComponent={
-                isLoading ||
-                (filter.length > 0 && !filter.includes("songs")) ? null : (
-                  <CatalogDownloads
-                    query={query}
-                    inLibrary={data?.searchResult3?.song ?? NO_SONGS}
-                  />
-                )
+                isInternetFirst ||
+                (filter.length > 0 && !filter.includes("songs"))
+                  ? null
+                  : onInternet
               }
               contentContainerStyle={{
                 paddingBottom: screenBottomPadding,

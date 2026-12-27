@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Uniwind } from "uniwind";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
 import PlayPauseButton from "@/components/PlayPauseButton";
+import DownloadsCard from "@/components/recommender/DownloadsCard";
 import MyWaveCard from "@/components/recommender/MyWaveCard";
 import WaveSettingsSheet from "@/components/recommender/WaveSettingsSheet";
 import { Box } from "@/components/ui/box";
@@ -189,6 +190,9 @@ export default function WavesScreen() {
           level={levelOf(mine?.level)}
           onSettingsPress={mine?.level ? () => openSettings("wave") : undefined}
         />
+        <Box className="mt-3">
+          <DownloadsCard />
+        </Box>
         <Section title={t("app.wave.sections.now")}>
           {immediate.map((wave) => {
             const recent = { about: aboutKind(wave), label: titleOf(wave) };
