@@ -6,7 +6,6 @@ import { ActivityIndicator } from "react-native";
 import { Uniwind } from "uniwind";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
 import PlayPauseButton from "@/components/PlayPauseButton";
-import DownloadsCard from "@/components/recommender/DownloadsCard";
 import MyWaveCard from "@/components/recommender/MyWaveCard";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
@@ -109,7 +108,6 @@ function WaveSection() {
         <RequestWaveCard />
         <AllWavesButton />
       </HStack>
-      <DownloadsCard />
     </VStack>
   );
 }

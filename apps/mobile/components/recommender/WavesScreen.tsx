@@ -135,9 +135,17 @@ export default function WavesScreen() {
 
   const isPlayingAbout = (about: WaveAbout) =>
     isPlaying && isRequestCurrent && isSameAbout(about, requestWave?.about);
+  const isLast = (about: WaveAbout) =>
+    !!requestWave?.portionId && isSameAbout(about, requestWave.about);
+  // The service keeps the tracks of the last wave only, so any other one has to
+  // be ordered before there is something to show.
+  const open = (wave: RecentWave) => {
+    if (isLast(wave.about)) router.navigate("/wave");
+    else play(wave);
+  };
   // Goes on with the wave when it is the last one, and orders it again if not.
   const play = ({ about, label }: RecentWave) => {
-    if (requestWave?.portionId && isSameAbout(about, requestWave.about)) {
+    if (isLast(about) && requestWave) {
       playRequestWave(requestWave);
       return;
     }
@@ -203,7 +211,7 @@ export default function WavesScreen() {
                 kind={wave.kind}
                 title={titleOf(wave)}
                 subtitle={levelOf(wave.level)}
-                onPress={() => play(recent)}
+                onPress={() => open(recent)}
                 disabled={!isOnline}
               >
                 {wave.level && (
@@ -267,10 +275,11 @@ export default function WavesScreen() {
                   subtitle={
                     isTrack ? `${kindTitle} · ${about.artist}` : kindTitle
                   }
-                  onPress={() => play(recent)}
+                  onPress={() => open(recent)}
                   disabled={!isOnline}
                 >
                   <PlayPauseButton
+                    testID="wave-recent-play"
                     isPlaying={isPlayingAbout(about)}
                     onPress={() => play(recent)}
                     size={44}

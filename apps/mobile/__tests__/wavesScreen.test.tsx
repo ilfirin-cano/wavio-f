@@ -175,7 +175,7 @@ test("lists the waves it can start, and leaves out ones it can't", async () => {
   );
 });
 
-test("a recent wave goes on if it is the last one, else is ordered again", async () => {
+test("the last wave opens from its row and goes on from its button, another is ordered again", async () => {
   const label = "Kino — Groza";
   const requestWave = {
     portionId: "p1",
@@ -189,7 +189,11 @@ test("a recent wave goes on if it is the last one, else is ordered again", async
   });
   show(<WavesScreen />);
   await press("wave-recent");
+  expect(mockNavigate).toHaveBeenCalledWith("/wave");
+  expect(mockPlayRequest).not.toHaveBeenCalled();
+  await press("wave-recent-play");
   expect(mockPlayRequest).toHaveBeenCalledWith(requestWave);
+  expect(mockStart).not.toHaveBeenCalled();
   act(() => {
     useRecommenderBase.setState({ requestWave: null });
   });
