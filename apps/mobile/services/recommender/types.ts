@@ -106,6 +106,39 @@ export type WaveInfo = {
   level: WaveLevel;
 };
 
+export type CatalogKind = "track" | "artist";
+
+// A track or an artist found outside the library.
+export type CatalogItem = {
+  // The same for a track found and for its download.
+  key: string;
+  artist: string;
+  // Empty for an artist.
+  title: string;
+  cover: string | null;
+  url: string;
+  sources: string[];
+};
+
+export type CatalogResult = {
+  items: CatalogItem[];
+  // The catalogs that didn't answer.
+  errors: string[];
+};
+
+export type SingleDownload = Pick<
+  PortionItem,
+  "artist" | "title" | "state" | "percent" | "navidrome_id" | "reason"
+> & { key: string };
+
+export type SingleDownloads = {
+  items: SingleDownload[];
+  done: boolean;
+  paused: boolean;
+  slskd_error: string | null;
+  navidrome_error: string | null;
+};
+
 export type WaveCatalog = {
   waves: WaveInfo[];
   levels: { id: WaveLevel; title: string }[];

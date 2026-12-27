@@ -529,6 +529,21 @@
 					"starred": "Wave by favorites"
 				}
 			},
+			"catalog": {
+				"title": "Found on the internet",
+				"empty": "Nothing found on the internet either. Try writing it differently.",
+				"nothingElse": "Nothing besides what is in your library.",
+				"error": "The internet search didn't answer. Tap to try again.",
+				"outdated": "Update the recommendation service to search the internet.",
+				"slskd": "The service has no connection to slskd. Downloads start once it is back.",
+				"orderFailed": "The download couldn't be ordered. Check the connection to the service.",
+				"playFailed": "The song couldn't be played.",
+				"states": {
+					"ready": "In your library, playlist “Загрузки”",
+					"not_found": "Not found on Soulseek",
+					"failed": "Couldn't be downloaded"
+				}
+			},
 			"mixes": {
 				"createArtistMix": "Create artist mix",
 				"createGenreMix": "Create genre mix",

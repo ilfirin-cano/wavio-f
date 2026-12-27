@@ -1,11 +1,15 @@
 import axios, { type AxiosRequestConfig } from "axios";
 import { reportError } from "@/services/errorReporting";
 import type {
+  CatalogKind,
+  CatalogResult,
   MyWaveState,
   Portion,
   PortionOrdered,
   RecommenderConfig,
   RecommenderStatus,
+  SingleDownload,
+  SingleDownloads,
   WaveCatalog,
   WaveInfo,
   WaveLevel,
@@ -125,4 +129,23 @@ export const saveWaveLevel = (kind: string, level: WaveLevel) =>
     data: { level },
     endpoint: "/waves/:kind",
     notFoundIsExpected: true,
+  });
+
+// The ones below came with service 0.0.30.
+export const searchCatalog = (query: string, kind: CatalogKind) =>
+  recommenderRequest<CatalogResult>(
+    `/search?kind=${kind}&q=${encodeURIComponent(query)}`,
+    { endpoint: "/search", notFoundIsExpected: true },
+  );
+
+export const fetchDownloads = () =>
+  recommenderRequest<SingleDownloads>("/downloads", {
+    notFoundIsExpected: true,
+  });
+
+// Asked for twice, a track is still downloaded once.
+export const orderDownload = (artist: string, title: string) =>
+  recommenderRequest<{ item: SingleDownload; started: boolean }>("/downloads", {
+    method: "POST",
+    data: { artist, title },
   });

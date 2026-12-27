@@ -14,6 +14,8 @@ import EmptyDisplay from "@/components/EmptyDisplay";
 import ErrorDisplay from "@/components/ErrorDisplay";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
 import ImageWithFallback from "@/components/ImageWithFallback";
+import CatalogResults from "@/components/recommender/CatalogResults";
+import CatalogRow from "@/components/recommender/CatalogRow";
 import WaveSettingsSheet from "@/components/recommender/WaveSettingsSheet";
 import { Box } from "@/components/ui/box";
 import { Heading } from "@/components/ui/heading";
@@ -33,6 +35,8 @@ import { goBackOrHome } from "@/utils/navigation";
 import { cn } from "@/utils/tailwind";
 
 const RESULTS = 30;
+// The catalogs are on the internet, so they are asked once the typing stops.
+const CATALOG_DELAY_MS = 800;
 
 type Choice = {
   id: string;
@@ -67,6 +71,11 @@ export default function WavePickScreen() {
   useEffect(() => {
     debounce(() => setSearched(query.trim()));
   }, [query, debounce]);
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const catalogDebounce = useDebounce(CATALOG_DELAY_MS);
+  useEffect(() => {
+    catalogDebounce(() => setCatalogQuery(query.trim()));
+  }, [query, catalogDebounce]);
 
   const { data, isLoading, error } = useSearch3(searched, {
     songCount: kind === "track" ? RESULTS : 0,
@@ -104,7 +113,12 @@ export default function WavePickScreen() {
     );
   }, [data, kind, searched]);
 
-  const handlePick = ({ about, label }: Choice) => {
+  const inLibrary = useMemo(
+    () => choices.map(({ about }) => (about.kind === "starred" ? {} : about)),
+    [choices],
+  );
+
+  const handlePick = ({ about, label }: Pick<Choice, "about" | "label">) => {
     void startRequestWave(about, label);
     router.replace("/wave");
   };
@@ -204,6 +218,32 @@ export default function WavePickScreen() {
           ) : (
             <EmptyDisplay />
           )
+        }
+        ListFooterComponent={
+          <CatalogResults
+            query={catalogQuery}
+            kind={kind}
+            inLibrary={inLibrary}
+            renderItem={(item) => {
+              const { artist, title } = item;
+              return (
+                <CatalogRow
+                  key={item.key}
+                  item={item}
+                  onPress={() =>
+                    handlePick(
+                      kind === "artist"
+                        ? { label: artist, about: { kind, artist } }
+                        : {
+                            label: `${artist} — ${title}`,
+                            about: { kind, artist, title },
+                          },
+                    )
+                  }
+                />
+              );
+            }}
+          />
         }
         contentContainerStyle={{ paddingBottom: screenBottomPadding }}
         showsVerticalScrollIndicator={false}

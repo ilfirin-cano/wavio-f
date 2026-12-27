@@ -5,6 +5,7 @@ const mockPlayRequest = jest.fn();
 const mockSaveLevel = jest.fn(async (_: unknown) => {});
 let mockWaves: unknown[] = [];
 let mockKind = "track";
+const mockCatalog = jest.fn();
 
 jest.mock("@/config/storage", () => {
   const make = () => ({
@@ -100,6 +101,9 @@ jest.mock("@/hooks/useWaves", () => ({
   useWaves: () => ({ waves: mockWaves, levels: [{ id: "rare", title: "R" }] }),
   useSaveWaveLevel: () => ({ mutateAsync: mockSaveLevel }),
 }));
+jest.mock("@/hooks/useCatalogSearch", () => ({
+  useCatalogSearch: (...args: unknown[]) => mockCatalog(...args),
+}));
 jest.mock("@/hooks/backend/useSearching", () => ({
   useSearch3: () => ({
     data: {
@@ -124,6 +128,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import type { WaveAbout } from "@/services/recommender/types";
 import { useRecommenderBase } from "@/stores/recommender";
 
+const CatalogRow = require("@/components/recommender/CatalogRow").default;
 const WavesScreen = require("@/components/recommender/WavesScreen")
   .default as () => ReactElement;
 const WavePickScreen = require("@/components/recommender/WavePickScreen")
@@ -143,6 +148,7 @@ const press = (testID: string) => act(async () => byId(testID).props.onPress());
 beforeEach(() => {
   jest.clearAllMocks();
   mockKind = "track";
+  mockCatalog.mockReturnValue({ isEnabled: false, items: [] });
   mockWaves = [
     { kind: "wave", section: "main", level: "known" },
     { kind: "starred", section: "now", level: "known" },
@@ -225,3 +231,35 @@ test.each([
   expect(mockStart).toHaveBeenCalledWith(about, label);
   expect(mockReplace).toHaveBeenCalledWith("/wave");
 });
+
+test.each([
+  ["track", "Кино — Гроза", { kind: "track", artist: "Кино", title: "Гроза" }],
+  ["artist", "Кино", { kind: "artist", artist: "Кино" }],
+])(
+  "starts a wave from a %s that is not in the library",
+  async (kind, label, about) => {
+    jest.useFakeTimers();
+    mockKind = kind;
+    const found = (artist: string, title: string) => ({
+      key: artist + title,
+      artist,
+      title: kind === "track" ? title : "",
+      cover: null,
+    });
+    mockCatalog.mockImplementation((query: string) => ({
+      isEnabled: !!query,
+      items: query ? [found("Kino", "Groza"), found("Кино", "Гроза")] : [],
+    }));
+    show(<WavePickScreen />);
+    act(() => byId("wave-pick-input").props.onChangeText("kinno"));
+    act(() => jest.runOnlyPendingTimers());
+    expect(mockCatalog).toHaveBeenLastCalledWith("kinno", kind);
+    // What the library has found is not listed twice.
+    expect(
+      view.root.findAllByType(CatalogRow).map(({ props }) => props.item.artist),
+    ).toEqual(["Кино"]);
+    await press("catalog-result");
+    jest.useRealTimers();
+    expect(mockStart).toHaveBeenCalledWith(about, label);
+  },
+);

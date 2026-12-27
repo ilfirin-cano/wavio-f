@@ -12,6 +12,7 @@ import AudioMuseSearchResults from "@/components/audiomuse/AudioMuseSearchResult
 import EmptyDisplay from "@/components/EmptyDisplay";
 import ErrorDisplay from "@/components/ErrorDisplay";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
+import CatalogDownloads from "@/components/recommender/CatalogDownloads";
 import SearchResultListItem from "@/components/search/SearchResultListItem";
 import TabBar, { type TabBarItem } from "@/components/TabBar";
 import TrackListItemSkeleton from "@/components/tracks/TrackListItemSkeleton";
@@ -30,6 +31,8 @@ import useRecentSearches from "@/stores/recentSearches";
 import { loadingData } from "@/utils/loadingData";
 import { goBackOrHome } from "@/utils/navigation";
 import { cn } from "@/utils/tailwind";
+
+const NO_SONGS: Child[] = [];
 
 export default function SearchResultsScreen() {
   const [primary50] = Uniwind.getCSSVariable([
@@ -284,6 +287,15 @@ export default function SearchResultsScreen() {
                 )
               }
               ListEmptyComponent={isLoading ? null : <EmptyDisplay />}
+              ListFooterComponent={
+                isLoading ||
+                (filter.length > 0 && !filter.includes("songs")) ? null : (
+                  <CatalogDownloads
+                    query={query}
+                    inLibrary={data?.searchResult3?.song ?? NO_SONGS}
+                  />
+                )
+              }
               contentContainerStyle={{
                 paddingBottom: screenBottomPadding,
               }}
