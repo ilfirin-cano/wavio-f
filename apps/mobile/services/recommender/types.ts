@@ -24,7 +24,8 @@ export type WaveSource =
 export type WaveAbout =
   | { kind: "track"; artist: string; title: string }
   | { kind: "artist"; artist: string }
-  | { kind: "starred" };
+  | { kind: "starred" }
+  | { kind: "precise" };
 
 export type WaveOrder = {
   limit?: number;

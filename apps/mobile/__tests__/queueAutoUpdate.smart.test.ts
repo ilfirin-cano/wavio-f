@@ -156,6 +156,23 @@ test("leaves out hidden tracks and keeps the ones the app picked", async () => {
   expect(ids()).toEqual(["a", "b", "n", "auto"]);
 });
 
+test("a wave's track queued ahead of its playlist stays in front of newer ones", async () => {
+  start(["a", "b"]);
+  useRecommenderBase.setState({
+    isConnected: true,
+    linkedPlaylists: { p: "wave" },
+  });
+  useQueue.getState().enqueueEnd(track("x", { autoQueued: true }));
+  serve(["a", "b"], {});
+  await refreshPlaylistQueue();
+  expect(ids()).toEqual(["a", "b", "x"]);
+  serve(["a", "b", "x", "y"], {});
+  await refreshPlaylistQueue();
+  serve(["a", "b", "x", "y", "z"], {});
+  await refreshPlaylistQueue();
+  expect(ids()).toEqual(["a", "b", "x", "y", "z"]);
+});
+
 test("does not touch the queue array when nothing changed", async () => {
   start(["a", "b", "c"]);
   serve(["a", "b", "c"]);

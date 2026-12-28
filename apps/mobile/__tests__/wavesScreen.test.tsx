@@ -89,6 +89,7 @@ jest.mock("lucide-react-native/icons/chevron-right", () => () => null);
 jest.mock("lucide-react-native/icons/heart", () => () => null);
 jest.mock("lucide-react-native/icons/music", () => () => null);
 jest.mock("lucide-react-native/icons/sliders-horizontal", () => () => null);
+jest.mock("lucide-react-native/icons/target", () => () => null);
 jest.mock("lucide-react-native/icons/user", () => () => null);
 jest.mock("@/hooks/player", () => ({ useIsPlaying: () => false }));
 jest.mock("@/hooks/useIsOnline", () => ({ useIsOnline: () => true }));

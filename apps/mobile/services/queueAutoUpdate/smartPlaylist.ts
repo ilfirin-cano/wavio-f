@@ -146,18 +146,22 @@ export async function refreshPlaylistQueue(): Promise<boolean> {
 
   const tailStart = manualLaneEnd(queue, currentIndex);
   const tail = queue.slice(tailStart);
-  const picked = tail.filter((track) => track.autoQueued);
-  const upcoming = tail.filter((track) => !track.autoQueued);
-  const upcomingIds = upcoming.map((track) => track.id);
-  if (active.leftOrder && orderChanged(active.leftOrder, upcomingIds)) {
-    active.reordered = true;
-  }
-
   const listed = new Map(
     withoutHidden(inPlaylistOrder(playlistId, playlist.entry ?? [])).map(
       (song) => [song.id, song],
     ),
   );
+  // A track of the wave can be queued before the playlist lists it. Once it is
+  // there it takes its place, or the later ones would get in front of it.
+  const isPicked = ({ id, autoQueued }: QueueTrack) =>
+    !!autoQueued && !(toppedUp && listed.has(id));
+  const picked = tail.filter(isPicked);
+  const upcoming = tail.filter((track) => !isPicked(track));
+  const upcomingIds = upcoming.map((track) => track.id);
+  if (active.leftOrder && orderChanged(active.leftOrder, upcomingIds)) {
+    active.reordered = true;
+  }
+
   const pickedIds = new Set(picked.map((track) => track.id));
   const room = Math.max(0, MAX_QUEUE_TRACKS - tailStart - picked.length);
   const nextIds = mergeUpcoming({

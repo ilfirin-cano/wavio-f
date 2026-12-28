@@ -1,8 +1,8 @@
-import { LegendList } from "@legendapp/list/react-native";
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useRouter } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,6 +10,9 @@ import { Uniwind } from "uniwind";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
 import PlayPauseButton from "@/components/PlayPauseButton";
 import PendingTrack from "@/components/recommender/PendingTrack";
+import WaveProgressStrip, {
+  WAVE_STRIP_SPACE,
+} from "@/components/recommender/WaveProgressStrip";
 import TrackListItem from "@/components/tracks/TrackListItem";
 import { Box } from "@/components/ui/box";
 import { Heading } from "@/components/ui/heading";
@@ -55,6 +58,8 @@ export default function RequestWaveScreen() {
     orderFailed,
     isPicking,
     isDone,
+    isPaused,
+    problem,
     isError,
     refetch,
   } = useRequestWave();
@@ -113,6 +118,17 @@ export default function RequestWaveScreen() {
                   })
                 : t("app.shared.songCount", { count: songs.length });
 
+  const listRef = useRef<LegendListRef>(null);
+  const scrollToArrivals = () => {
+    if (onTheWay.length === 0) return;
+    void listRef.current?.scrollToIndex({
+      index: songs.length,
+      animated: true,
+    });
+  };
+
+  const isChosen = wave?.kind === "track" || wave?.kind === "artist";
+
   const handleRetry = () => {
     if (isError) void refetch();
     else if (wave?.about) void startRequestWave(wave.about, wave.label);
@@ -128,7 +144,7 @@ export default function RequestWaveScreen() {
           <ArrowLeft size={24} color={white} />
         </FadeOutScaleDown>
         <VStack className="flex-1">
-          {wave && wave.kind !== "starred" && (
+          {wave && isChosen && (
             <Text className="text-primary-100 text-sm">
               {t(`app.wave.requested.${wave.kind}`, { defaultValue: "" })}
             </Text>
@@ -136,9 +152,11 @@ export default function RequestWaveScreen() {
           <Heading className="text-white font-bold" size="lg" numberOfLines={2}>
             {!wave
               ? t("app.wave.title")
-              : wave.kind === "starred"
-                ? t("app.wave.requested.starred")
-                : wave.label}
+              : isChosen
+                ? wave.label
+                : t(`app.wave.requested.${wave.kind}`, {
+                    defaultValue: wave.label,
+                  })}
           </Heading>
         </VStack>
         {!!wave?.portionId && !!wave.about && (
@@ -166,6 +184,7 @@ export default function RequestWaveScreen() {
       </HStack>
 
       <LegendList
+        ref={listRef}
         recycleItems
         data={rows}
         keyExtractor={(row) => row.id}
@@ -200,8 +219,17 @@ export default function RequestWaveScreen() {
             )}
           </VStack>
         }
-        contentContainerStyle={{ paddingBottom: screenBottomPadding }}
+        contentContainerStyle={{
+          paddingBottom: screenBottomPadding + WAVE_STRIP_SPACE,
+        }}
         showsVerticalScrollIndicator={false}
+      />
+      <WaveProgressStrip
+        isPicking={busy}
+        pending={failed ? [] : onTheWay}
+        isPaused={isPaused}
+        problem={problem}
+        onPress={scrollToArrivals}
       />
     </Box>
   );

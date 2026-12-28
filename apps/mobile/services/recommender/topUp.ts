@@ -9,7 +9,9 @@ import {
   registerQueueFeed,
 } from "@/services/playback/queueFeed";
 import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
+import { byArrival } from "@/services/recommender/arrivalOrder";
 import { RECOMMENDER_FEEDS, TOP_UP_BELOW } from "@/services/recommender/feeds";
+import { MY_WAVE_QUERY_KEY } from "@/services/recommender/myWave";
 import {
   isRefusal,
   newRequestId,
@@ -169,7 +171,7 @@ async function queueReadyItems(
 
   const positions: number[] = [];
   const songs: QueueTrack[] = [];
-  for (const item of fresh) {
+  for (const item of byArrival(fresh)) {
     try {
       const { song } = await getSong(item.navidrome_id as string);
       if (song) songs.push({ ...childToTrack(song), autoQueued: true });
@@ -296,6 +298,7 @@ async function orderPortion(
       stillWanted,
     );
     unconfirmed = null;
+    void queryClient.invalidateQueries({ queryKey: MY_WAVE_QUERY_KEY });
     const store = useRecommenderBase.getState();
     if (
       scope !== currentAuthScope() ||

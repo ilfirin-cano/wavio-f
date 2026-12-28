@@ -355,6 +355,21 @@ test("going back to a requested wave plays it at once", async () => {
   expect(queue()).toEqual({ ids: "n1 n2", current: "n1", source: "Кино" });
 });
 
+test("a track that arrived late isn't passed over on the way back", async () => {
+  const states = portion({ n1: "ready", n2: "ready", n3: "ready" }, true);
+  const added = [30, 10, 20];
+  fetchPortion.mockResolvedValue({
+    ...states,
+    items: states.items.map((item, index) => ({
+      ...item,
+      added: added[index],
+    })),
+  });
+  playRequestWave({ portionId: "p1", kind: "artist", label: "Кино" });
+  await settle();
+  expect(queue().ids).toBe("n2 n3 n1");
+});
+
 const answered = (status: number) =>
   Object.assign(new Error(String(status)), {
     isAxiosError: true,

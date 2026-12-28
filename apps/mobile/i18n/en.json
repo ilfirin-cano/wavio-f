@@ -482,6 +482,11 @@
 				"restartOwed": "The service didn't answer. New tracks will be asked for again near the end of the wave.",
 				"onTheWay_one": "{{count}} more track on its way",
 				"onTheWay_other": "{{count}} more tracks on their way",
+				"strip": {
+					"downloading_one": "{{count}} downloading",
+					"downloading_other": "{{count}} downloading",
+					"stuck": "{{progress}} · {{reason}}"
+				},
 				"sections": {
 					"now": "Start right away",
 					"choose": "Choose where to start from",
@@ -495,6 +500,10 @@
 					"starred": {
 						"title": "Similar to favorites",
 						"description": "New tracks similar to your favorite songs, artists and albums"
+					},
+					"precise": {
+						"title": "Exactly my taste",
+						"description": "The closest to your favorite songs and the ones you play the most"
 					},
 					"track": {
 						"title": "By track",
@@ -526,7 +535,8 @@
 				"requested": {
 					"track": "Wave by track",
 					"artist": "Wave by artist",
-					"starred": "Wave by favorites"
+					"starred": "Wave by favorites",
+					"precise": "Exactly my taste"
 				}
 			},
 			"catalog": {

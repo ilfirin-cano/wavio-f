@@ -114,7 +114,7 @@ export default function WavePickScreen() {
   }, [data, kind, searched]);
 
   const inLibrary = useMemo(
-    () => choices.map(({ about }) => (about.kind === "starred" ? {} : about)),
+    () => choices.map(({ about }) => ("artist" in about ? about : {})),
     [choices],
   );
 

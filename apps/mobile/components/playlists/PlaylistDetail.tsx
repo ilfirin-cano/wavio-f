@@ -56,7 +56,9 @@ import MoveToFolderSheet from "@/components/playlistFolders/MoveToFolderSheet";
 import SaveGeneratedPlaylistDialog from "@/components/playlists/SaveGeneratedPlaylistDialog";
 import RichText from "@/components/RichText";
 import MyWaveArrivals from "@/components/recommender/MyWaveArrivals";
+import MyWaveProgress from "@/components/recommender/MyWaveProgress";
 import MyWaveRestartButton from "@/components/recommender/MyWaveRestartButton";
+import { WAVE_STRIP_SPACE } from "@/components/recommender/WaveProgressStrip";
 import ShuffleToggle from "@/components/ShuffleToggle";
 import SortOptionsSheet, {
   useSortFieldLabel,
@@ -378,6 +380,21 @@ export default function PlaylistDetail() {
   const linkPlaylist = useRecommender((store) => store.linkPlaylist);
   // Any playlist can be topped up; the service fills only this one itself.
   const isMyWave = canTopUp && playlistData?.playlist?.name === WAVE_NAME;
+  const listBottomPadding =
+    screenBottomPadding + (isMyWave ? WAVE_STRIP_SPACE : 0);
+  const scrollToArrivals = () => {
+    const list = fastScroll.getList();
+    if (!data?.length) {
+      void list?.scrollToEnd({ animated: true });
+      return;
+    }
+    // The tracks on their way are right below the last one.
+    void list?.scrollToIndex({
+      index: data.length - 1,
+      animated: true,
+      viewOffset: insets.top + STICKY_HEADER_CLEARANCE,
+    });
+  };
   const unlinkPlaylist = useRecommender((store) => store.unlinkPlaylist);
   const handleTopUpPress = () => {
     bottomSheetModalRef.current?.dismiss();
@@ -1064,15 +1081,16 @@ export default function PlaylistDetail() {
           </VStack>
         }
         contentContainerStyle={{
-          paddingBottom: screenBottomPadding,
+          paddingBottom: listBottomPadding,
         }}
         showsVerticalScrollIndicator={false}
       />
+      {isMyWave && <MyWaveProgress onPress={scrollToArrivals} />}
       <FastScroller
         fastScroll={fastScroll}
         itemCount={data?.length ?? 0}
         top={insets.top + STICKY_HEADER_CLEARANCE - (isWideLayout ? 16 : 0)}
-        bottom={screenBottomPadding}
+        bottom={listBottomPadding}
       />
       <ShareOptionsSheet
         sheetRef={bottomSheetShareOptionsModalRef}

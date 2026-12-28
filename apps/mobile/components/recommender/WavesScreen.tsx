@@ -6,6 +6,7 @@ import ChevronRight from "lucide-react-native/icons/chevron-right";
 import Heart from "lucide-react-native/icons/heart";
 import Music from "lucide-react-native/icons/music";
 import SlidersHorizontal from "lucide-react-native/icons/sliders-horizontal";
+import Target from "lucide-react-native/icons/target";
 import User from "lucide-react-native/icons/user";
 import { type ComponentType, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -41,7 +42,7 @@ import { goBackOrHome } from "@/utils/navigation";
 const ICONS: Record<
   string,
   ComponentType<{ size?: number; color?: string }>
-> = { starred: Heart, track: Music, artist: User };
+> = { starred: Heart, precise: Target, track: Music, artist: User };
 
 type WaveRowProps = {
   testID: string;

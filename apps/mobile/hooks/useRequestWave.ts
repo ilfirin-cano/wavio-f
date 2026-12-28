@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { getSong } from "@/services/backend/browsing";
 import { fetchWave } from "@/services/recommender";
+import { byArrival } from "@/services/recommender/arrivalOrder";
 import type { PortionItem } from "@/services/recommender/types";
 import useRecommender from "@/stores/recommender";
 
@@ -36,7 +37,7 @@ export function useRequestWave() {
 
   const items = portion?.items ?? NO_ITEMS;
   const songs = useQueries({
-    queries: items.flatMap(({ state, navidrome_id: id }) =>
+    queries: byArrival(items).flatMap(({ state, navidrome_id: id }) =>
       state === "ready" && id
         ? [
             {
@@ -59,6 +60,8 @@ export function useRequestWave() {
     orderFailed: !!wave && !portionId && !preparing,
     isPicking: !!portionId && (isLoading || !!portion?.picking),
     isDone: !!portion?.done,
+    isPaused: !!portion?.paused,
+    problem: portion?.slskd_error ?? portion?.navidrome_error ?? null,
     isError: isError && !portion,
     refetch,
   };

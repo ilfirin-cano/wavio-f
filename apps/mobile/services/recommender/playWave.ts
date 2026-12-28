@@ -17,6 +17,7 @@ import {
 } from "@/services/playback/queueFeed";
 import { playTracks, togglePlayPause } from "@/services/player";
 import { extendWave, fetchWave, orderWave } from "@/services/recommender";
+import { byArrival } from "@/services/recommender/arrivalOrder";
 import {
   PORTION_SIZE,
   RECOMMENDER_FEEDS,
@@ -271,6 +272,7 @@ async function prepareMyWave(active: Job) {
       () => RECOMMENDER_FEEDS.wave.order({ ahead: 0, request }),
       () => isWanted(active),
     );
+    void queryClient.invalidateQueries({ queryKey: MY_WAVE_QUERY_KEY });
     let readAt = 0;
     let filesSeen = -1;
     const outcome = await watchPortion(active, id, async (portion) => {
@@ -546,7 +548,7 @@ async function songsOf(
   handled: Set<number>,
 ): Promise<Child[]> {
   const songs: Child[] = [];
-  for (const item of items) {
+  for (const item of byArrival(items)) {
     if (item.state !== "ready" || !item.navidrome_id) continue;
     if (handled.has(item.position)) continue;
     try {

@@ -18,7 +18,7 @@ export default function MyWaveArrivals({
 }: MyWaveArrivalsProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { pending, readyCount, isPicking } = useMyWave();
+  const { pending, readyCount, isPicking } = useMyWave({ watch: true });
   const isOwed = useRecommender(
     ({ restart, preparing }) =>
       restart?.playlistId === playlistId &&
