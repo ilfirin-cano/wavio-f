@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createDynamicScopedStorage } from "@/config/storage";
+import type { Child } from "@/services/openSubsonic/types";
 import { currentAuthScope } from "@/stores/auth";
 import createSelectors from "@/utils/createSelectors";
 
@@ -15,6 +16,21 @@ import createSelectors from "@/utils/createSelectors";
 // promises are different: a download is user-owned and permanent, a cache entry
 // is speculative and evictable at any moment.
 
+export type CachedSong = Pick<
+  Child,
+  | "id"
+  | "title"
+  | "artist"
+  | "album"
+  | "artistId"
+  | "albumId"
+  | "coverArt"
+  | "duration"
+  | "contentType"
+  | "suffix"
+  | "replayGain"
+>;
+
 export type TrackCacheEntry = {
   id: string;
   /** file:// URI of the cached copy. */
@@ -27,6 +43,8 @@ export type TrackCacheEntry = {
   lastPlayedAt: number;
   /** Drives the frequency half. Incremented on every play off this entry. */
   playCount: number;
+  /** What the copy is of, to play it with no server. Absent on older entries. */
+  song?: CachedSong;
 };
 
 interface TrackCacheStore {

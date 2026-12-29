@@ -49,6 +49,10 @@ export type WaveRestart = {
   at: number;
 };
 
+// The listed tracks of the wave playing last that have been in the queue. One of
+// them that isn't there any more was played or taken out by hand.
+export type WaveSeen = { playlistId: string; ids: string[] };
+
 // A wave that can be asked for again.
 export type RecentWave = { label: string; about: WaveAbout };
 
@@ -69,6 +73,7 @@ interface RecommenderStore {
   requestQueued: number[];
   recentWaves: RecentWave[];
   restart: WaveRestart | null;
+  waveSeen: WaveSeen | null;
   // The wave being waited for, with nothing to play yet. Not persisted.
   preparing: WaveKind | null;
   setRequestWave: (wave: RequestWave) => void;
@@ -76,6 +81,7 @@ interface RecommenderStore {
   setRequestOwed: (request: string | undefined) => void;
   rememberWave: (wave: RecentWave) => void;
   setRestart: (restart: WaveRestart | null) => void;
+  setWaveSeen: (waveSeen: WaveSeen) => void;
   setPreparing: (preparing: WaveKind | null) => void;
   setReport: (report: PortionReport | null) => void;
   setConfig: (config: { serverUrl: string; apiKey: string }) => void;
@@ -101,6 +107,7 @@ const initialState = {
   requestQueued: [] as number[],
   recentWaves: [] as RecentWave[],
   restart: null as WaveRestart | null,
+  waveSeen: null as WaveSeen | null,
   preparing: null as WaveKind | null,
 };
 
@@ -156,6 +163,9 @@ const useRecommenderBase = create<RecommenderStore>()(
       },
       setRestart: (restart) => {
         set({ restart });
+      },
+      setWaveSeen: (waveSeen) => {
+        set({ waveSeen });
       },
       setPreparing: (preparing) => {
         set({ preparing });
@@ -276,6 +286,7 @@ const useRecommenderBase = create<RecommenderStore>()(
         requestQueued: state.requestQueued,
         recentWaves: state.recentWaves,
         restart: state.restart,
+        waveSeen: state.waveSeen,
       }),
     },
   ),

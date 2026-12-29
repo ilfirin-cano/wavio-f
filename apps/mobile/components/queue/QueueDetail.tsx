@@ -43,17 +43,21 @@ import {
 } from "@/components/ui/toast";
 import { VStack } from "@/components/ui/vstack";
 import { useQueueRemovalToast } from "@/hooks/useQueueRemovalToast";
+import { useRemoveFromWave } from "@/hooks/useRemoveFromWave";
 import { useScreenBottomPadding } from "@/hooks/useScreenBottomPadding";
 import type { Child } from "@/services/openSubsonic/types";
 import { play as playLocal, startTrackRadio } from "@/services/player";
 import { reconcilePlayHistory } from "@/services/playHistory/reconcile";
+import { servedWaveOf } from "@/services/recommender/removeTrack";
 import { isSleepTimerActive, useSleepTimer } from "@/services/sleepTimer";
 import useApp from "@/stores/app";
 import { everyTrackHidden } from "@/stores/hiddenTracks";
 import usePlayHistory, { type PlayHistoryEntry } from "@/stores/playHistory";
 import useQueue, { manualLaneEnd, type QueueTrack } from "@/stores/queue";
+import useRecommender from "@/stores/recommender";
 import { childToTrack, trackToChild } from "@/utils/childToTrack";
 import { goBackOrHome } from "@/utils/navigation";
+import { applyQueueEdit } from "@/utils/queueEdit";
 import { cn } from "@/utils/tailwind";
 import { TOAST_DURATION } from "@/utils/toastDuration";
 import { isSpokenWordTrack } from "@/utils/trackSource";
@@ -118,6 +122,7 @@ export default function QueueDetail() {
   );
   const [editMode, setEditMode] = useState(false);
   const [localOrder, setLocalOrder] = useState<EditRow[]>([]);
+  const [editedFrom, setEditedFrom] = useState<string[]>([]);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
 
@@ -131,6 +136,22 @@ export default function QueueDetail() {
     useQueue.getState().setCurrentIndex(index);
     playLocal();
   }, []);
+
+  const isServiceConnected = useRecommender((state) => state.isConnected);
+  const requestWaveId = useRecommender((state) => state.requestWave?.portionId);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: servedWaveOf reads the last two from the store
+  const wave = useMemo(
+    () => servedWaveOf(source),
+    [source, isServiceConnected, requestWaveId],
+  );
+  const removeFromWave = useRemoveFromWave();
+  const handleRemoveFromWave = useCallback(
+    (index: string) => {
+      const track = useQueue.getState().queue[Number(index)];
+      if (wave) void removeFromWave(wave, track?.id);
+    },
+    [wave, removeFromWave],
+  );
 
   const showRemovalToast = useQueueRemovalToast();
   const handleSwipeRemove = useCallback(
@@ -178,7 +199,16 @@ export default function QueueDetail() {
           key: "header-next-in-queue",
           label: t("app.queue.nextInQueue"),
         });
-      } else if (index === laneEnd) {
+      } else if (
+        track.offlineReserve &&
+        track.offlineReserve !== queue[index - 1]?.offlineReserve
+      ) {
+        rows.push({
+          kind: "header",
+          key: `header-offline-reserve-${index}`,
+          label: t(`app.queue.offlineReserve.${track.offlineReserve}`),
+        });
+      } else if (index === laneEnd && !track.offlineReserve) {
         rows.push({
           kind: "header",
           key: "header-next-from",
@@ -254,33 +284,30 @@ export default function QueueDetail() {
       track,
     }));
     if (hasLane) rows.splice(laneEnd - upcomingStart, 0, LANE_DIVIDER);
+    setEditedFrom(queue.slice(upcomingStart).map((track) => track.id));
     setLocalOrder(rows);
     setEditMode(true);
   };
 
   // Everything above the divider is the lane, everything below is context.
   const handleExitEdit = () => {
-    const before = hasCurrent ? queue.slice(0, currentIndex) : [];
-    const head = currentTrack ? [currentTrack] : [];
     const dividerAt = localOrder.findIndex((row) => row.kind === "divider");
-    const upcoming: QueueTrack[] = [];
-    localOrder.forEach((row, index) => {
-      if (row.kind !== "track") return;
-      const inLane = index < dividerAt;
-      if (inLane === Boolean(row.track.queuedManually)) {
-        upcoming.push(row.track);
-        return;
-      }
-      const { queuedManually: _, ...track } = row.track;
-      upcoming.push(inLane ? { ...track, queuedManually: true } : track);
+    // The rows are as old as the edit; the track has moved on since, perhaps.
+    const { queue: current, currentIndex: cursor } = useQueue.getState();
+    const nextQueue = applyQueueEdit({
+      queue: current,
+      currentIndex: cursor,
+      editedFrom,
+      rows: localOrder.flatMap((row, index) =>
+        row.kind === "track"
+          ? [{ track: row.track, inLane: index < dividerAt }]
+          : [],
+      ),
     });
-    const nextQueue = [...before, ...head, ...upcoming];
     const orderChanged =
-      nextQueue.length !== queue.length ||
-      nextQueue.some((t, i) => t !== queue[i]);
-    if (orderChanged) {
-      setQueue(nextQueue, hasCurrent ? currentIndex : (currentIndex ?? 0));
-    }
+      nextQueue.length !== current.length ||
+      nextQueue.some((track, index) => track !== current[index]);
+    if (orderChanged) setQueue(nextQueue, cursor ?? 0);
     setEditMode(false);
     setLocalOrder([]);
   };
@@ -616,6 +643,12 @@ export default function QueueDetail() {
                           : undefined
                       }
                       onPress={handleQueueItemPress}
+                      offlineReserve={!!item.track.offlineReserve}
+                      handleRemoveFromPlaylist={
+                        wave && !item.track.offlineReserve
+                          ? handleRemoveFromWave
+                          : undefined
+                      }
                       disableFirstItemMargin={item.index === currentIndex}
                       className="px-6"
                     />

@@ -69,6 +69,8 @@ export type PortionItem = {
   navidrome_id: string | null;
   // When it became new for the wave, in seconds. Unset before service 0.0.29.
   added?: number | null;
+  // Where it stands in the wave's playlist. Unset before service 0.0.35.
+  place?: number | null;
   reason: string | null;
 };
 

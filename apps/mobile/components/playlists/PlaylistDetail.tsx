@@ -54,6 +54,7 @@ import RemoveDownloadsDialog from "@/components/offline/RemoveDownloadsDialog";
 import PlayPauseButton from "@/components/PlayPauseButton";
 import MoveToFolderSheet from "@/components/playlistFolders/MoveToFolderSheet";
 import SaveGeneratedPlaylistDialog from "@/components/playlists/SaveGeneratedPlaylistDialog";
+import OfflineReserveTracks from "@/components/queue/OfflineReserveTracks";
 import RichText from "@/components/RichText";
 import MyWaveArrivals from "@/components/recommender/MyWaveArrivals";
 import MyWaveProgress from "@/components/recommender/MyWaveProgress";
@@ -103,6 +104,7 @@ import useImageColors from "@/hooks/useImageColors";
 import { useIsOnline } from "@/hooks/useIsOnline";
 import { useRefreshRecentPlay } from "@/hooks/useRefreshRecentPlay";
 import { useRemoveFromPlaylist } from "@/hooks/useRemoveFromPlaylist";
+import { useRemoveFromWave } from "@/hooks/useRemoveFromWave";
 import { useScreenBottomPadding } from "@/hooks/useScreenBottomPadding";
 import { useSourceShuffle } from "@/hooks/useSourceShuffle";
 import { useTrackListPress } from "@/hooks/useTrackListPress";
@@ -677,9 +679,14 @@ export default function PlaylistDetail() {
     id,
     playlistData?.playlist?.entry,
   );
+  const removeFromWave = useRemoveFromWave();
   const handleDeleteFromPlaylistPress = useCallback(
-    (displayIndex: string) => removeFromPlaylist(data?.[Number(displayIndex)]),
-    [data, removeFromPlaylist],
+    (displayIndex: string) => {
+      const track = data?.[Number(displayIndex)];
+      if (isMyWave) void removeFromWave("mine", track?.id);
+      else removeFromPlaylist(track);
+    },
+    [data, removeFromPlaylist, removeFromWave, isMyWave],
   );
 
   const queueSource = useQueue((store) => store.source);
@@ -818,6 +825,7 @@ export default function PlaylistDetail() {
       });
     }
   };
+  const canRemoveTracks = tracksEditable || isMyWave;
   const renderRow = useCallback(
     ({ item, index }: { item: Child; index: number }) =>
       isLoadingRows ? (
@@ -828,7 +836,7 @@ export default function PlaylistDetail() {
           index={index}
           onPress={handleTrackPress}
           handleRemoveFromPlaylist={
-            tracksEditable ? handleDeleteFromPlaylistPress : undefined
+            canRemoveTracks ? handleDeleteFromPlaylistPress : undefined
           }
           onPlayCallback={handleTrackPressCallback}
           className="px-6"
@@ -838,7 +846,7 @@ export default function PlaylistDetail() {
       isLoadingRows,
       handleTrackPress,
       handleDeleteFromPlaylistPress,
-      tracksEditable,
+      canRemoveTracks,
       handleTrackPressCallback,
     ],
   );
@@ -1069,6 +1077,7 @@ export default function PlaylistDetail() {
         }
         ListFooterComponent={
           <VStack>
+            {isActiveSource && <OfflineReserveTracks />}
             {isMyWave && (
               <MyWaveArrivals playlistId={id} isEmpty={!data?.length} />
             )}

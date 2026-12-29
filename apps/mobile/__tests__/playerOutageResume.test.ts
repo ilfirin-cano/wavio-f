@@ -46,7 +46,8 @@ jest.mock("@/stores/auth", () => ({
 }));
 
 jest.mock("@tanstack/react-query", () => ({
-  onlineManager: { isOnline: () => true },
+  // biome-ignore lint/suspicious/noExplicitAny: test-only handle on connectivity
+  onlineManager: { isOnline: () => (globalThis as any).__net.isOnline() },
 }));
 
 jest.mock("@/config/queryClient", () => ({
@@ -55,6 +56,7 @@ jest.mock("@/config/queryClient", () => ({
     setQueryData: jest.fn(),
     setQueriesData: jest.fn(),
     invalidateQueries: jest.fn(),
+    getQueriesData: jest.fn(() => []),
   },
 }));
 
@@ -108,6 +110,7 @@ jest.mock("@/services/network", () => {
   const state = { online: true };
   // biome-ignore lint/suspicious/noExplicitAny: test-only handle on connectivity
   (globalThis as any).__net = {
+    isOnline: () => state.online,
     set: (online: boolean) => {
       state.online = online;
       for (const cb of listeners) cb();
@@ -158,6 +161,7 @@ import {
 } from "@/services/player";
 import { armResume } from "@/services/resumePositions";
 import useOffline, { type OfflineTrack } from "@/stores/offline";
+import usePlayHistory from "@/stores/playHistory";
 import useQueue, { type QueueTrack } from "@/stores/queue";
 
 // biome-ignore lint/suspicious/noExplicitAny: test-only handle on the engine
@@ -393,6 +397,9 @@ describe("a stream that died while the server was away", () => {
 
   test("is left alone when the user moved to another track", () => {
     dropMidTrack(300);
+    useOffline.setState({
+      downloadedTracks: { b: { id: "b", title: "b", path: "/data/b.mp3" } },
+    } as never);
     playTracks([song("b")], 0);
     player.replace.mockClear();
     net.set(true);
@@ -595,5 +602,155 @@ describe("while the server is still down", () => {
     expectReloadedAt(300);
     const urls = JSON.stringify(player.replace.mock.calls);
     expect(urls).toContain("transcode=false");
+  });
+});
+
+describe("falling back on what is on the phone", () => {
+  const phone = (...ids: string[]) =>
+    useOffline.setState({
+      downloadedTracks: Object.fromEntries(
+        ids.map((id) => [
+          id,
+          {
+            id,
+            title: id,
+            duration: 200,
+            path: `/data/${id}.mp3`,
+            size: 1,
+            downloadedAt: "2026-12-01T00:00:00Z",
+          } as OfflineTrack,
+        ]),
+      ),
+    } as never);
+  const like = (...ids: string[]) =>
+    useOffline.setState({ likedSongIds: ids } as never);
+  const favorites = (count: number) =>
+    Array.from({ length: count }, (_, i) => `f${i}`);
+  const queueIds = () => useQueue.getState().queue.map(({ id }) => id);
+  const currentTrack = () => useQueue.getState().getCurrent();
+  const finish = () =>
+    emitStatus({ didJustFinish: true, currentTime: 200, duration: 200 });
+  const failStream = () => {
+    player.playing = true;
+    emitStatus({ playing: true, currentTime: 60, duration: 1200 });
+    net.set(false);
+    player.playing = false;
+    emitStatus({ error: "Source error", playbackState: "idle" });
+  };
+
+  beforeEach(() => {
+    useQueue.setState({ removePlayed: false });
+    usePlayHistory.setState({ history: [] });
+    like();
+  });
+
+  test("goes on with a favorite, and back to the queue with the connection", () => {
+    phone("a", "f0", "f1");
+    like("f0", "f1");
+    playTracks([song("a"), song("b"), song("c")], 0);
+    net.set(false);
+    finish();
+    expect(queueIds().slice(0, 3)).toEqual(["a", "b", "c"]);
+    expect(queueIds().slice(3).sort()).toEqual(["f0", "f1"]);
+    const reserve = currentTrack();
+    expect(reserve?.offlineReserve).toBe("favorite");
+    expect(player.play).toHaveBeenCalled();
+
+    player.replace.mockClear();
+    net.set(true);
+    expect(player.replace).not.toHaveBeenCalled();
+    expect(queueIds()).toEqual(["a", reserve?.id, "b", "c"]);
+    expect(currentTrack()?.id).toBe(reserve?.id);
+    finish();
+    expect(currentTrack()?.id).toBe("b");
+    expect(
+      useQueue.getState().queue.some(({ offlineSkip }) => offlineSkip),
+    ).toBe(false);
+  });
+
+  test("a stream that breaks off gives way to a saved track, and is played later", () => {
+    phone("c");
+    playTracks([song("a"), song("b"), song("c"), song("d")], 0);
+    failStream();
+    expect(currentTrack()?.id).toBe("c");
+    net.set(true);
+    expect(queueIds()).toEqual(["b", "c", "a", "d"]);
+    expect(currentTrack()?.id).toBe("c");
+  });
+
+  test("enough favorites leave everything else out", () => {
+    const liked = favorites(40);
+    phone(...liked, "other");
+    like(...liked);
+    usePlayHistory.getState().recordPlay(song("other"));
+    playTracks([song("a")], 0);
+    failStream();
+    const kinds = useQueue
+      .getState()
+      .queue.slice(1)
+      .map(({ offlineReserve }) => offlineReserve);
+    expect(kinds).toHaveLength(20);
+    expect(new Set(kinds)).toEqual(new Set(["favorite"]));
+  });
+
+  test("too few favorites are joined by what was played lately", () => {
+    phone("f0", "other", "never");
+    like("f0");
+    usePlayHistory.getState().recordPlay(song("other"));
+    playTracks([song("a")], 0);
+    failStream();
+    expect(
+      useQueue
+        .getState()
+        .queue.slice(1)
+        .map(({ id, offlineReserve }) => [id, offlineReserve]),
+    ).toEqual([
+      ["f0", "favorite"],
+      ["other", "recent"],
+    ]);
+  });
+
+  test("songs heard long ago come before those just heard", () => {
+    phone("f0", "f1", "f2");
+    like("f0", "f1", "f2");
+    usePlayHistory.getState().recordPlay(song("f1"));
+    now += 1000;
+    usePlayHistory.getState().recordPlay(song("f0"));
+    playTracks([song("a")], 0);
+    failStream();
+    expect(queueIds().slice(1)).toEqual(["f2", "f1", "f0"]);
+  });
+
+  test("fills up again when the reserve itself runs out", () => {
+    phone("f0", "f1");
+    like("f0", "f1");
+    playTracks([song("a")], 0);
+    failStream();
+    finish();
+    finish();
+    finish();
+    expect(currentTrack()?.offlineReserve).toBe("favorite");
+  });
+
+  test("an album that ends without a connection ends", () => {
+    phone("a", "f0");
+    like("f0");
+    playTracks([song("a")], 0);
+    net.set(false);
+    finish();
+    expect(queueIds()).toEqual(["a"]);
+  });
+
+  test("with nothing on the phone the music comes back with the connection", () => {
+    phone("a");
+    playTracks([song("a"), song("b")], 0);
+    net.set(false);
+    finish();
+    expect(currentTrack()?.id).toBe("b");
+    player.replace.mockClear();
+    player.play.mockClear();
+    net.set(true);
+    expect(JSON.stringify(player.replace.mock.calls)).toContain("stream/b");
+    expect(player.play).toHaveBeenCalled();
   });
 });

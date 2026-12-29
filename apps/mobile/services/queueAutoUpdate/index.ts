@@ -7,6 +7,10 @@ import {
   clearBackgroundTimer,
   setBackgroundTimeout,
 } from "@/services/backgroundTimer";
+import {
+  getIsEffectivelyOnline,
+  subscribeEffectiveOnline,
+} from "@/services/network";
 import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
 import {
   continueRestart,
@@ -82,10 +86,17 @@ export function startQueueAutoUpdate(): () => void {
     }
   });
   const unsubscribePlayback = subscribePlaybackState(schedule);
+  // What was missed while the server couldn't be reached is caught up on.
+  const unsubscribeOnline = subscribeEffectiveOnline(() => {
+    if (!getIsEffectivelyOnline()) return;
+    handledKey = null;
+    schedule();
+  });
 
   return () => {
     clearBackgroundTimer(timer);
     unsubscribeQueue();
     unsubscribePlayback();
+    unsubscribeOnline();
   };
 }

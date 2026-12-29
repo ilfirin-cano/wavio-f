@@ -8,7 +8,10 @@ import { ensureFreshAccessToken } from "@/services/oidc/session";
 import { requestHeadersForUrl } from "@/services/serverHeaders";
 import { currentAuthScope, useAuthBase } from "@/stores/auth";
 import useOffline from "@/stores/offline";
-import useTrackCache, { type TrackCacheEntry } from "@/stores/trackCache";
+import useTrackCache, {
+  type CachedSong,
+  type TrackCacheEntry,
+} from "@/stores/trackCache";
 import { logError } from "@/utils/log";
 
 /**
@@ -264,6 +267,35 @@ export function estimatedBytesFor(track: CacheableTrack): number {
   return cacheEstimatedBytes(track);
 }
 
+const describeSong = ({
+  id,
+  title,
+  artist,
+  album,
+  artistId,
+  albumId,
+  coverArt,
+  duration,
+  contentType,
+  suffix,
+  replayGain,
+}: CacheableTrack & Partial<CachedSong>): CachedSong | undefined =>
+  title
+    ? {
+        id,
+        title,
+        artist,
+        album,
+        artistId,
+        albumId,
+        coverArt,
+        duration,
+        contentType,
+        suffix,
+        replayGain,
+      }
+    : undefined;
+
 /**
  * Fetch `track` into the cache. Resolves true when a usable file landed.
  *
@@ -272,7 +304,9 @@ export function estimatedBytesFor(track: CacheableTrack): number {
  * feature is to run on connections that are already unreliable. The caller
  * counts failures and backs off instead.
  */
-export async function cacheTrack(track: CacheableTrack): Promise<boolean> {
+export async function cacheTrack(
+  track: CacheableTrack & Partial<CachedSong>,
+): Promise<boolean> {
   const existing = inFlight.get(track.id);
   if (existing) return existing;
 
@@ -349,6 +383,7 @@ export async function cacheTrack(track: CacheableTrack): Promise<boolean> {
       cachedAt: now,
       lastPlayedAt: 0,
       playCount: 0,
+      song: describeSong(track),
     });
     return true;
   })();

@@ -33,6 +33,11 @@ jest.mock("@/utils/childToTrack", () => ({
   childToTrack: (song: { id: string }) => ({ id: song.id, url: song.id }),
 }));
 
+const mockReorder = jest.fn(async (..._: unknown[]) => ({ changed: true }));
+jest.mock("@/services/recommender", () => ({
+  reorderWave: (...args: unknown[]) => mockReorder(...args),
+}));
+
 import { queryClient } from "@/config/queryClient";
 import { refreshPlaylistQueue } from "@/services/queueAutoUpdate/smartPlaylist";
 import { useHiddenTracksBase } from "@/stores/hiddenTracks";
@@ -229,4 +234,80 @@ test("follows an ordinary playlist the service tops up, at every start", async (
   await expect(refreshPlaylistQueue()).resolves.toBe(true);
   expect(ids()).toEqual(["a", "b", "c", "n1", "n2"]);
   expect(queryClient.setQueryData).toHaveBeenCalledTimes(2);
+});
+
+describe("the service's own wave", () => {
+  const WAVE = { name: "Моя волна" };
+  const restart = () => {
+    // As after a restart: another list takes the session, then the queue is
+    // there again under a source that was read back from the disk.
+    const { queue, currentIndex, source } = useQueue.getState();
+    useQueue.getState().clearQueue();
+    return refreshPlaylistQueue().then(() =>
+      useQueue
+        .getState()
+        .setQueue(queue, currentIndex, source && { ...source }),
+    );
+  };
+  beforeEach(() => {
+    useRecommenderBase.setState({
+      isConnected: true,
+      linkedPlaylists: { p: "wave" },
+    });
+  });
+
+  test("keeps a hand-made order after a restart and tells the service", async () => {
+    start(["a", "b", "c", "d"]);
+    serve(["a", "b", "c", "d"], WAVE);
+    await refreshPlaylistQueue();
+    expect(mockReorder).not.toHaveBeenCalled();
+    useQueue.getState().move(3, 1);
+    await restart();
+    serve(["a", "b", "c", "d", "new"], WAVE);
+    await refreshPlaylistQueue();
+    expect(ids()).toEqual(["a", "d", "b", "c", "new"]);
+    expect(mockReorder).toHaveBeenCalledWith("mine", [
+      "a",
+      "d",
+      "b",
+      "c",
+      "new",
+    ]);
+    await refreshPlaylistQueue();
+    expect(mockReorder).toHaveBeenCalledTimes(1);
+  });
+
+  test("a track taken out by hand stays out after a restart", async () => {
+    start(["a", "b", "c"]);
+    serve(["a", "b", "c"], WAVE);
+    await refreshPlaylistQueue();
+    useQueue.getState().removeByIds(["b"]);
+    await restart();
+    await refreshPlaylistQueue();
+    expect(ids()).toEqual(["a", "c"]);
+  });
+
+  test("a track queued before it was listed is no reorder by hand", async () => {
+    start(["a", "b"]);
+    useQueue.getState().enqueueEnd(track("y", { autoQueued: true }));
+    serve(["a", "b", "x", "y"], WAVE);
+    await refreshPlaylistQueue();
+    expect(ids()).toEqual(["a", "b", "x", "y"]);
+    expect(mockReorder).not.toHaveBeenCalled();
+  });
+
+  test("songs that filled in without a connection are not part of it", async () => {
+    start(["a", "b"]);
+    useQueue
+      .getState()
+      .enqueueEnd(track("c", { autoQueued: true, offlineReserve: "favorite" }));
+    serve(["a", "b"], WAVE);
+    await refreshPlaylistQueue();
+    expect(ids()).toEqual(["a", "b", "c"]);
+    useQueue.getState().removeByIds(["c"]);
+    serve(["a", "b", "c"], WAVE);
+    await refreshPlaylistQueue();
+    expect(ids()).toEqual(["a", "b", "c"]);
+    expect(mockReorder).not.toHaveBeenCalled();
+  });
 });

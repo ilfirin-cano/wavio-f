@@ -234,6 +234,10 @@ function collectIds(): Set<string> {
   for (const key of Object.keys(recommender.linkedPlaylists)) add(key);
   for (const key of Object.keys(recommender.openPortions)) add(key);
   if (recommender.restart) add(recommender.restart.playlistId);
+  if (recommender.waveSeen) {
+    add(recommender.waveSeen.playlistId);
+    for (const id of recommender.waveSeen.ids) add(id);
+  }
 
   for (const entry of useRecentPlays.getState().recentPlays) {
     if (isRemappableRecentPlay(entry)) add(entry.id);
@@ -553,6 +557,10 @@ function applyRemap(remap: Remap): void {
     restart: recommender.restart && {
       ...recommender.restart,
       playlistId: remap(recommender.restart.playlistId),
+    },
+    waveSeen: recommender.waveSeen && {
+      playlistId: remap(recommender.waveSeen.playlistId),
+      ids: recommender.waveSeen.ids.map(remap),
     },
   });
 

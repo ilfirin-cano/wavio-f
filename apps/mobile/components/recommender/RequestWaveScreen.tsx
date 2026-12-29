@@ -2,13 +2,14 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useRouter } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import { useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Uniwind } from "uniwind";
 import FadeOutScaleDown from "@/components/FadeOutScaleDown";
 import PlayPauseButton from "@/components/PlayPauseButton";
+import OfflineReserveTracks from "@/components/queue/OfflineReserveTracks";
 import PendingTrack from "@/components/recommender/PendingTrack";
 import WaveProgressStrip, {
   WAVE_STRIP_SPACE,
@@ -20,6 +21,7 @@ import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { useIsPlaying } from "@/hooks/player";
+import { useRemoveFromWave } from "@/hooks/useRemoveFromWave";
 import { useRequestWave } from "@/hooks/useRequestWave";
 import { useScreenBottomPadding } from "@/hooks/useScreenBottomPadding";
 import { useTrackListPress } from "@/hooks/useTrackListPress";
@@ -78,6 +80,11 @@ export default function RequestWaveScreen() {
       !!wave?.portionId &&
       store.currentIndex != null &&
       isRequestWaveSource(store.source, wave),
+  );
+  const removeFromWave = useRemoveFromWave();
+  const handleRemove = useCallback(
+    (index: string) => void removeFromWave("request", songs[Number(index)]?.id),
+    [removeFromWave, songs],
   );
   const isPlaying = useIsPlaying() && isCurrent;
 
@@ -195,6 +202,7 @@ export default function RequestWaveScreen() {
               track={row.song}
               index={index}
               onPress={handleTrackPress}
+              handleRemoveFromPlaylist={handleRemove}
               className="px-6"
             />
           ) : (
@@ -219,6 +227,7 @@ export default function RequestWaveScreen() {
             )}
           </VStack>
         }
+        ListFooterComponent={isCurrent ? <OfflineReserveTracks /> : null}
         contentContainerStyle={{
           paddingBottom: screenBottomPadding + WAVE_STRIP_SPACE,
         }}

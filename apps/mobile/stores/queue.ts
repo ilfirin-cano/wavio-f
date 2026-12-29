@@ -57,6 +57,13 @@ export type QueueTrack = {
   // the current track that plays before the rest of the context and is never
   // shuffled — see normalizeLane for the invariant.
   queuedManually?: true;
+  // Added while the server can't be reached, because nothing else in the queue
+  // could play. Leaves the queue again with the connection back
+  // (services/offlineReserve.ts).
+  offlineReserve?: "favorite" | "recent";
+  // Passed over for want of a connection: broken off mid-play, or not on the
+  // phone. Played later if the queue had to fall back to its reserve.
+  offlineSkip?: "cut" | "unsaved";
   // Allow extra metadata without the store needing to know its shape
   // biome-ignore lint/suspicious/noExplicitAny: allow arbitrary metadata for tracks
   [key: string]: any;

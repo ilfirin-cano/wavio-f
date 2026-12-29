@@ -10,6 +10,7 @@ import ListPlus from "lucide-react-native/icons/list-plus";
 import ListStart from "lucide-react-native/icons/list-start";
 import ListX from "lucide-react-native/icons/list-x";
 import Star from "lucide-react-native/icons/star";
+import WifiOff from "lucide-react-native/icons/wifi-off";
 import {
   type ComponentType,
   memo,
@@ -119,6 +120,8 @@ interface TrackListItemProps {
   // Enables the leftward drag that removes the row, on a red panel. Returns
   // whether the removal happened, so the row knows to slide back if not.
   onSwipeRemove?: (index: number, track: Child) => boolean;
+  // Plays only because there is no connection, and isn't part of the list.
+  offlineReserve?: boolean;
 }
 
 // Rendered in every track list — memoized so a parent re-render (favorite
@@ -137,6 +140,7 @@ function TrackListItem({
   disableFirstItemMargin = false,
   disableSwipe = false,
   onSwipeRemove,
+  offlineReserve = false,
 }: TrackListItemProps) {
   const [white, gray300, black, emerald500, red500] = Uniwind.getCSSVariable([
     "--color-white",
@@ -357,6 +361,11 @@ function TrackListItem({
             {isHidden && (
               <Box testID="track-hidden-badge" className="mr-2">
                 <EyeOff size={14} color={gray300} />
+              </Box>
+            )}
+            {offlineReserve && (
+              <Box testID="track-offline-reserve-badge" className="mr-2">
+                <WifiOff size={14} color={gray300} />
               </Box>
             )}
             {isTrackDownloaded && <DownloadedBadge className="mr-2" />}

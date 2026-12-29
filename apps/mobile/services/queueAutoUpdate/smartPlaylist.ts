@@ -8,6 +8,8 @@ import {
   mergeUpcoming,
   orderChanged,
 } from "@/services/queueAutoUpdate/mergeUpcoming";
+import { RECOMMENDER_FEEDS } from "@/services/recommender/feeds";
+import { sendWaveOrder } from "@/services/recommender/waveOrder";
 import { currentAuthScope, useAuthBase } from "@/stores/auth";
 import { withoutHidden } from "@/stores/hiddenTracks";
 import usePlaylists from "@/stores/playlists";
@@ -47,14 +49,25 @@ type Session = {
 
 let session: Session | null = null;
 
+// What the app fell back on without a connection was never part of the list.
+function noteQueued(active: Session) {
+  for (const { id, offlineReserve } of useQueue.getState().queue) {
+    if (!offlineReserve) active.known.add(id);
+  }
+}
+
 function sessionFor(source: QueueSource, shuffle: boolean): Session {
   const scope = currentAuthScope();
+  // The first queue since the app started is the one it was closed with.
+  const { waveSeen } = useRecommenderBase.getState();
+  const seen =
+    !session && waveSeen?.playlistId === source?.id ? waveSeen?.ids : [];
   if (session?.source !== source || session.scope !== scope) {
     session = {
       scope,
       source,
       smart: null,
-      known: new Set(),
+      known: new Set(seen),
       leftOrder: null,
       shuffle,
       reordered: false,
@@ -108,7 +121,7 @@ export async function refreshPlaylistQueue(): Promise<boolean> {
     return false;
   }
   const active = sessionFor(source, shuffle);
-  for (const track of useQueue.getState().queue) active.known.add(track.id);
+  noteQueued(active);
   const playlistId = source.id;
   const { isConnected, linkedPlaylists, restart } =
     useRecommenderBase.getState();
@@ -142,7 +155,7 @@ export async function refreshPlaylistQueue(): Promise<boolean> {
   ) {
     return false;
   }
-  for (const track of queue) active.known.add(track.id);
+  noteQueued(active);
 
   const tailStart = manualLaneEnd(queue, currentIndex);
   const tail = queue.slice(tailStart);
@@ -153,13 +166,27 @@ export async function refreshPlaylistQueue(): Promise<boolean> {
   );
   // A track of the wave can be queued before the playlist lists it. Once it is
   // there it takes its place, or the later ones would get in front of it.
-  const isPicked = ({ id, autoQueued }: QueueTrack) =>
-    !!autoQueued && !(toppedUp && listed.has(id));
+  const isPicked = ({ id, autoQueued, offlineReserve }: QueueTrack) =>
+    !!offlineReserve || (!!autoQueued && !(toppedUp && listed.has(id)));
   const picked = tail.filter(isPicked);
   const upcoming = tail.filter((track) => !isPicked(track));
   const upcomingIds = upcoming.map((track) => track.id);
   if (active.leftOrder && orderChanged(active.leftOrder, upcomingIds)) {
     active.reordered = true;
+  }
+  // The service only ever adds at the end of its own wave, so any other
+  // difference was made by hand, perhaps before the app was last closed. Sorted
+  // differently here, the queue says nothing about the playlist.
+  const served = (playlist.entry ?? []).map(({ id }) => id);
+  const followsWave =
+    toppedUp &&
+    playlist.name === RECOMMENDER_FEEDS.wave.playlistName &&
+    !orderChanged(served, [...listed.keys()]);
+  if (followsWave && !shuffle) {
+    const placed = upcoming
+      .filter(({ autoQueued, inPlaylist }) => !autoQueued || inPlaylist)
+      .map(({ id }) => id);
+    if (orderChanged([...listed.keys()], placed)) active.reordered = true;
   }
 
   const pickedIds = new Set(picked.map((track) => track.id));
@@ -177,18 +204,38 @@ export async function refreshPlaylistQueue(): Promise<boolean> {
   for (const id of upcomingIds) if (!staying.has(id)) active.known.delete(id);
   for (const id of nextIds) active.known.add(id);
 
-  if (sameIds(nextIds, upcomingIds)) return false;
+  const settle = () => {
+    if (!toppedUp) return;
+    useRecommenderBase.getState().setWaveSeen({
+      playlistId,
+      ids: [...listed.keys()].filter((id) => active.known.has(id)),
+    });
+    if (followsWave) sendWaveOrder("mine", served);
+  };
+  if (
+    sameIds(nextIds, upcomingIds) &&
+    !upcoming.some(({ autoQueued, inPlaylist }) => autoQueued && !inPlaylist)
+  ) {
+    settle();
+    return false;
+  }
   const byId = new Map(upcoming.map((track) => [track.id, track]));
   const nextTracks: QueueTrack[] = [];
   for (const id of nextIds) {
     const queued = byId.get(id);
     const song = listed.get(id);
-    if (queued) nextTracks.push(queued);
-    else if (song) nextTracks.push(childToTrack(song));
+    if (queued) {
+      nextTracks.push(
+        queued.autoQueued && !queued.inPlaylist
+          ? { ...queued, inPlaylist: true }
+          : queued,
+      );
+    } else if (song) nextTracks.push(childToTrack(song));
   }
   state.setQueue(
     [...queue.slice(0, tailStart), ...nextTracks, ...picked],
     currentIndex,
   );
-  return true;
+  settle();
+  return !sameIds(nextIds, upcomingIds);
 }

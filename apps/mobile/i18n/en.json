@@ -474,6 +474,7 @@
 				"orderFailed": "The service couldn't be asked for this wave. Check the connection and try again.",
 				"nothingFound": "No tracks could be downloaded for this wave.",
 				"none": "Start a wave from the menu of a track or an artist.",
+				"removeFailed": "The track couldn't be removed. Check the connection and that the recommendation service is up to date.",
 				"progress": "{{ready}} of {{total}} ready",
 				"retry": "Try again",
 				"all": "All waves",
@@ -2521,6 +2522,10 @@
 				"nextInQueue": "Next in queue",
 				"nextFrom": "Next from {{name}}",
 				"nextUp": "Next up",
+				"offlineReserve": {
+					"favorite": "From favorites, no connection",
+					"recent": "Recently played, no connection"
+				},
 				"removeFromQueue": "Remove from queue",
 				"removedTrackFromQueueMessage": "“{{title}}” removed from queue",
 				"undo": "Undo",

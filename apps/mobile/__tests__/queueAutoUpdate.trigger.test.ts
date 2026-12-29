@@ -22,6 +22,14 @@ jest.mock("@/hooks/player/playbackSnapshot", () => ({
     return () => mockPlayback.listeners.delete(cb);
   },
 }));
+const mockNetwork = { online: true, listeners: new Set<() => void>() };
+jest.mock("@/services/network", () => ({
+  getIsEffectivelyOnline: () => mockNetwork.online,
+  subscribeEffectiveOnline: (cb: () => void) => {
+    mockNetwork.listeners.add(cb);
+    return () => mockNetwork.listeners.delete(cb);
+  },
+}));
 const mockCalls: string[] = [];
 jest.mock("@/services/queueAutoUpdate/smartPlaylist", () => ({
   refreshPlaylistQueue: async () => {
@@ -82,6 +90,21 @@ test("runs once per started track, the refresh ahead of the top-up", async () =>
   useQueue.getState().next();
   await settle();
   expect(mockCalls).toHaveLength(4);
+});
+
+test("catches up as soon as the connection is back", async () => {
+  start("playlist");
+  setPlaying(true);
+  await settle();
+  mockCalls.length = 0;
+  mockNetwork.online = false;
+  for (const listener of mockNetwork.listeners) listener();
+  await settle();
+  expect(mockCalls).toEqual([]);
+  mockNetwork.online = true;
+  for (const listener of mockNetwork.listeners) listener();
+  await settle();
+  expect(mockCalls).toEqual(["refresh", "topUp"]);
 });
 
 test("a run of skips counts as one start", async () => {

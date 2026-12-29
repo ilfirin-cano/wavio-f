@@ -72,6 +72,11 @@ import { downloadedFileIsReadable } from "@/services/offline/downloadDestination
 import { enqueueOfflineMutation } from "@/services/offlineMutations/enqueue";
 import { drainOfflineMutations } from "@/services/offlineMutations/replay";
 import {
+  leaveOfflineReserve,
+  markOfflineSkip,
+  pickOfflineReserve,
+} from "@/services/offlineReserve";
+import {
   activeOidcKey,
   recoverFromUnauthorized,
 } from "@/services/oidc/session";
@@ -81,6 +86,7 @@ import type {
   Child,
 } from "@/services/openSubsonic/types";
 import {
+  autoResumeRemainingMs,
   clearInterruption,
   forgetPosition,
   hasInterruption,
@@ -192,6 +198,7 @@ import useQueue, {
   type QueueTrack,
   resolveSourceShuffle,
 } from "@/stores/queue";
+import { useRecommenderBase } from "@/stores/recommender";
 import { queueTrackArtwork } from "@/utils/artwork";
 import {
   locateInBook,
@@ -1009,11 +1016,7 @@ function resolveTrackUrl(
   };
 }
 
-function isPlayableNow(track: QueueTrack): boolean {
-  if (isAudiobookTrack(track)) {
-    if (audiobookPlaybackUrl(track)?.isOffline) return true;
-    return isAudiobookServerReachable(track.audiobookItemId);
-  }
+function isOnDisk(track: QueueTrack): boolean {
   // Both on-disk answers are conditional on the same thing resolveTrackUrl
   // checks: a copy this device already failed to decode is not a copy that can
   // play, and claiming otherwise strands the skip-to-playable scan on a track
@@ -1025,7 +1028,15 @@ function isPlayableNow(track: QueueTrack): boolean {
   // A prefetched copy is on disk right now, which is the whole point of the
   // cache: driving into a dead zone keeps playing instead of stalling, and the
   // skip-to-playable scans below route around whatever wasn't cached in time.
-  if (playsOffDisk && cachedTrackUri(track.id) != null) return true;
+  return playsOffDisk && cachedTrackUri(track.id) != null;
+}
+
+function isPlayableNow(track: QueueTrack): boolean {
+  if (isAudiobookTrack(track)) {
+    if (audiobookPlaybackUrl(track)?.isOffline) return true;
+    return isAudiobookServerReachable(track.audiobookItemId);
+  }
+  if (isOnDisk(track)) return true;
   // Radio streams and third-party podcast enclosures play from an absolute URL
   // on another host (see resolveTrackUrl), so they only need the *device* online
   // — an unreachable server, which is the other half of what makes onlineManager
@@ -1429,6 +1440,50 @@ function loadTrack(track: QueueTrack | null, autoplay: boolean) {
   isLoading = false;
 }
 
+// Puts songs that are on the phone behind a queue that has nothing left to play
+// without a connection. Returns where they start.
+function fillOfflineReserve(): number | null {
+  const current = useQueue.getState().getCurrent();
+  if (!current || current.isRadio || isSpokenWordTrack(current)) return null;
+  const added = useQueue.getState().enqueueEnd(pickOfflineReserve(isOnDisk));
+  return added > 0 ? useQueue.getState().queue.length - added : null;
+}
+
+// At the end of a queue that would have gone on by itself, had there been a
+// connection.
+function continueInOfflineReserve(): boolean {
+  if (getIsEffectivelyOnline() || !atEndlessQueueTail()) return false;
+  const { source, getCurrent } = useQueue.getState();
+  const wouldGoOn =
+    !!getCurrent()?.offlineReserve ||
+    useAppBase.getState().endlessPlaybackEnabled ||
+    source?.type === "wave" ||
+    (source?.type === "playlist" &&
+      !!source.id &&
+      source.id in useRecommenderBase.getState().linkedPlaylists);
+  const index = wouldGoOn ? fillOfflineReserve() : null;
+  if (index == null) return false;
+  useQueue.getState().setCurrentIndex(index);
+  return true;
+}
+
+// A stream broke off with no way to reach the server: go on with a track that is
+// on the phone instead of waiting in silence.
+function leaveBrokenStream(track: QueueTrack): boolean {
+  const { queue, currentIndex, getCurrent } = useQueue.getState();
+  if (getCurrent()?.id !== track.id || currentIndex == null) return false;
+  if (activeRemoteTarget()) return false;
+  const ahead = queue.findIndex(
+    (candidate, index) => index > currentIndex && isOnDisk(candidate),
+  );
+  const next = ahead >= 0 ? ahead : fillOfflineReserve();
+  if (next == null) return false;
+  reportBreadcrumb("player", "offline-handoff", { trackId: track.id });
+  markOfflineSkip(currentIndex, next, true);
+  useQueue.getState().setCurrentIndex(next);
+  return true;
+}
+
 function loadAndPlay(
   track: QueueTrack | null,
   options: { continuingPlay?: boolean } = {},
@@ -1442,15 +1497,20 @@ function loadAndPlay(
     // back here with the playable track.
     const q = useQueue.getState();
     const start = q.currentIndex != null ? q.currentIndex + 1 : 0;
-    const nextIdx = findNextPlayableIndex(start);
+    const nextIdx = findNextPlayableIndex(start) ?? fillOfflineReserve();
     if (nextIdx != null) {
+      markOfflineSkip(q.currentIndex ?? 0, nextIdx, false);
       q.setCurrentIndex(nextIdx);
       return;
     }
-    // Nothing playable in the queue right now.
+    // Nothing playable in the queue right now, nor anywhere on the phone. Noted,
+    // so the music goes on by itself once the connection is back.
     player.pause();
     clearLockScreen(player);
     loadedTrackId = null;
+    if (!track.isRadio && !isAudiobookTrack(track)) {
+      noteInterruption(track.id, true, { offline: true });
+    }
     return;
   }
   loadTrack(track, true);
@@ -1846,21 +1906,29 @@ function handlePlaybackStatus(status: AudioStatus) {
     // A generic "Source error" first goes through the transcode retry below,
     // which reloads the track (and forgets), so this runs again after it.
     const failure = status.error;
+    const mayBeOutage =
+      !!current &&
+      needsNetwork &&
+      !current.isRadio &&
+      !isAudiobookTrack(current) &&
+      !isDecodeError(failure) &&
+      !isUnsupportedFormatError(failure);
     const noteDropped = () => {
-      if (
-        current &&
-        needsNetwork &&
-        !current.isRadio &&
-        !isAudiobookTrack(current) &&
-        !isDecodeError(failure) &&
-        !isUnsupportedFormatError(failure)
-      ) {
+      if (mayBeOutage) {
         noteInterruption(current.id, playingBeforeError, {
           offline: !getIsEffectivelyOnline(),
         });
       }
     };
     noteDropped();
+    if (
+      mayBeOutage &&
+      playingBeforeError &&
+      !getIsEffectivelyOnline() &&
+      leaveBrokenStream(current)
+    ) {
+      return;
+    }
     if (
       current &&
       resolved &&
@@ -2062,6 +2130,13 @@ function handlePlaybackStatus(status: AudioStatus) {
     } else {
       void confirmServerReachable().then((reachable) => {
         if (reachable) void report();
+        else if (
+          mayBeOutage &&
+          hasInterruption(current.id) &&
+          autoResumeRemainingMs() != null
+        ) {
+          leaveBrokenStream(current);
+        }
       });
     }
   } else if (!status.error) {
@@ -2248,6 +2323,8 @@ function handlePlaybackStatus(status: AudioStatus) {
       parkAfterSleepTrackEnd(previousId);
       return;
     }
+    if (getIsEffectivelyOnline()) leaveOfflineReserve();
+    else if (continueInOfflineReserve()) return;
     // End of queue with no repeat: keep the current track loaded so the
     // player UI keeps its title/artist/cover, just stop playback, unless
     // endless playback carries on from it.
@@ -2522,6 +2599,7 @@ function hydratePlayerFromQueue() {
     loadTrack(current, false);
   }
   hasHydrated = true;
+  if (getIsEffectivelyOnline()) leaveOfflineReserve();
   // Bookmarks load asynchronously, so the loadTrack above usually runs before
   // the resume map is populated. Once it lands, arm the resume seek for the
   // restored (and not-yet-played) track so reopening the app lands at the saved
@@ -2681,13 +2759,25 @@ function resumeInterrupted(
 function resumeAfterOutage() {
   if (!getIsEffectivelyOnline()) {
     noteConnectionLost();
+    // More tracks were being waited for at the end of the queue.
+    if (!activeRemoteTarget() && endlessResume?.target === null) {
+      const waiting = takeEndlessResume();
+      if (waiting && !continueInOfflineReserve()) endlessResume = waiting;
+    }
     return;
   }
+  leaveOfflineReserve();
   if (activeRemoteTarget()) return;
   const current = useQueue.getState().getCurrent();
-  if (!current || loadedTrackId !== current.id) return;
+  if (!current) return;
   const pending = takeAutoResume(current.id);
-  if (pending) resumeInterrupted(current, pending.position, pending.sawOutage);
+  if (!pending) return;
+  if (loadedTrackId === current.id) {
+    resumeInterrupted(current, pending.position, pending.sawOutage);
+  } else {
+    resetScrobbleState();
+    loadTrack(current, true);
+  }
 }
 
 export function reevaluateLoadedSource() {
@@ -3282,8 +3372,10 @@ export function skipNext() {
     skipPastAudiobook();
     return;
   }
+  if (getIsEffectivelyOnline()) leaveOfflineReserve();
   const state = useQueue.getState();
   if (state.queue.length === 0 || state.currentIndex == null) return;
+  if (!activeRemoteTarget() && continueInOfflineReserve()) return;
   if (state.repeatMode === "off") {
     if (state.currentIndex >= state.queue.length - 1) return;
   }

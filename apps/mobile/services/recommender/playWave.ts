@@ -43,6 +43,7 @@ import type {
   PortionItem,
   WaveAbout,
 } from "@/services/recommender/types";
+import { sendWaveOrder } from "@/services/recommender/waveOrder";
 import {
   findWavePlaylist,
   orderedWaveSongs,
@@ -570,6 +571,17 @@ const addedAtOfItems = (items: PortionItem[]) =>
     ),
   );
 
+function sendRequestOrder({ items }: Portion) {
+  // A service before 0.0.35 doesn't take the order.
+  if (!items.some(({ place }) => place != null)) return;
+  sendWaveOrder(
+    "request",
+    byArrival(items).flatMap(({ state, navidrome_id: id }) =>
+      state === "ready" && id ? [id] : [],
+    ),
+  );
+}
+
 // Plays the tracks of a requested wave as they arrive. The service makes a new
 // playlist of the same name for each request, so the portion is what is read.
 async function followRequest(
@@ -638,6 +650,7 @@ async function followRequest(
       if (movedOn()) return "done";
       const songs = await songsOf(p.items, handled);
       if (!isWanted(active)) return "continue";
+      if (active.source) sendRequestOrder(p);
       // One of its tracks was started from the wave's own screen.
       if (!active.source && sameSource(playingSource(), source)) {
         active.source = source;

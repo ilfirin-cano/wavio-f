@@ -20,12 +20,15 @@ import { usePlaylist } from "@/hooks/backend/usePlaylists";
 import { useSmartPlaylist } from "@/hooks/navidrome/useSmartPlaylists";
 import { useCapabilities } from "@/hooks/useCapabilities";
 import { useRemoveFromPlaylist } from "@/hooks/useRemoveFromPlaylist";
+import { useRemoveFromWave } from "@/hooks/useRemoveFromWave";
 import { useScreenBottomPadding } from "@/hooks/useScreenBottomPadding";
 import { useTrackFilter } from "@/hooks/useTrackFilter";
 import { useTrackListPress } from "@/hooks/useTrackListPress";
 import { useTrackSort } from "@/hooks/useTrackSort";
 import type { Child } from "@/services/openSubsonic/types";
+import { WAVE_NAME } from "@/services/recommender/wavePlaylist";
 import usePlaylists from "@/stores/playlists";
+import useRecommender from "@/stores/recommender";
 import { loadingData } from "@/utils/loadingData";
 import { goBackOrHome } from "@/utils/navigation";
 import { playlistEditing } from "@/utils/playlistEditing";
@@ -102,10 +105,17 @@ export default function PlaylistDetailSearch() {
     id,
     playlistData?.playlist?.entry,
   );
+  const removeFromWave = useRemoveFromWave();
+  const isServiceConnected = useRecommender((store) => store.isConnected);
+  const isMyWave =
+    isServiceConnected && playlistData?.playlist?.name === WAVE_NAME;
   const handleRemoveFromPlaylist = useCallback(
-    (displayIndex: string) =>
-      removeFromPlaylist(trackList?.[Number(displayIndex)]),
-    [trackList, removeFromPlaylist],
+    (displayIndex: string) => {
+      const track = trackList?.[Number(displayIndex)];
+      if (isMyWave) void removeFromWave("mine", track?.id);
+      else removeFromPlaylist(track);
+    },
+    [trackList, removeFromPlaylist, removeFromWave, isMyWave],
   );
 
   return (
@@ -159,7 +169,9 @@ export default function PlaylistDetailSearch() {
                 index={index}
                 onPress={handleTrackPress}
                 handleRemoveFromPlaylist={
-                  tracksEditable ? handleRemoveFromPlaylist : undefined
+                  tracksEditable || isMyWave
+                    ? handleRemoveFromPlaylist
+                    : undefined
                 }
               />
             )}

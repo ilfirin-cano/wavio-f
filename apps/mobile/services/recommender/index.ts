@@ -149,3 +149,23 @@ export const orderDownload = (artist: string, title: string) =>
     method: "POST",
     data: { artist, title },
   });
+
+export type ServedWave = "mine" | "request";
+
+// The two below came with service 0.0.35.
+export const reorderWave = (wave: ServedWave, songIds: string[]) =>
+  recommenderRequest<{ changed: boolean }>(`/wave/${wave}/order`, {
+    method: "PUT",
+    data: { navidrome_ids: songIds },
+    notFoundIsExpected: true,
+  });
+
+export const removeWaveTrack = (wave: ServedWave, songId: string) =>
+  recommenderRequest<{ removed: boolean }>(
+    `/wave/${wave}/tracks/${encodeURIComponent(songId)}`,
+    {
+      method: "DELETE",
+      endpoint: "/wave/:kind/tracks/:id",
+      notFoundIsExpected: true,
+    },
+  );
