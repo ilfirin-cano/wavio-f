@@ -33,6 +33,7 @@ import {
   newRequestId,
   placeOrder,
 } from "@/services/recommender/ordering";
+import { isOwnServiceSource } from "@/services/recommender/ownPlaylist";
 import {
   FAILED_POLLS_AT_END,
   noteOrderFailed,
@@ -430,7 +431,7 @@ export function continueRestart(): boolean {
 export const isMyWaveSource = (source: QueueSource, playlistId?: string) =>
   source?.type === "playlist" &&
   !!source.id &&
-  (source.id === playlistId || source.name === WAVE_NAME);
+  (source.id === playlistId || isOwnServiceSource(source, WAVE_NAME));
 
 // Pauses or resumes the wave when it is what the player holds. One paused on
 // its last track is left to be started over with what has arrived since.

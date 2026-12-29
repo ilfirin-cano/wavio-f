@@ -7,6 +7,7 @@ import type {
 } from "@/services/openSubsonic/types";
 import { inPlaylistOrder } from "@/services/queueAutoUpdate/smartPlaylist";
 import { RECOMMENDER_FEEDS } from "@/services/recommender/feeds";
+import { isOwnServicePlaylist } from "@/services/recommender/ownPlaylist";
 import { useRecommenderBase } from "@/stores/recommender";
 
 export const WAVE_NAME = RECOMMENDER_FEEDS.wave.playlistName;
@@ -18,7 +19,7 @@ export function findWavePlaylist(
   linkedPlaylists: Record<string, string>,
 ): Playlist | undefined {
   return (
-    playlists.find(({ name }) => name === WAVE_NAME) ??
+    playlists.find((playlist) => isOwnServicePlaylist(playlist, WAVE_NAME)) ??
     playlists.find(({ id }) => linkedPlaylists[id] === "wave")
   );
 }

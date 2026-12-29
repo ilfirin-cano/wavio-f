@@ -3,6 +3,10 @@ import type { PlaylistWithSongs } from "@/services/openSubsonic/types";
 import { removeWaveTrack, type ServedWave } from "@/services/recommender";
 import { RECOMMENDER_FEEDS } from "@/services/recommender/feeds";
 import { MY_WAVE_QUERY_KEY } from "@/services/recommender/myWave";
+import {
+  isOwnServicePlaylist,
+  isOwnServiceSource,
+} from "@/services/recommender/ownPlaylist";
 import useQueue, {
   manualLaneEnd,
   type QueueSource,
@@ -26,7 +30,7 @@ export function servedWaveOf(source: QueueSource): ServedWave | null {
   }
   const isMine =
     source.type === "playlist" &&
-    source.name === RECOMMENDER_FEEDS.wave.playlistName;
+    isOwnServiceSource(source, RECOMMENDER_FEEDS.wave.playlistName);
   return isMine ? "mine" : null;
 }
 
@@ -65,8 +69,10 @@ export async function removeFromWave(
     {
       queryKey: ["playlist"],
       predicate: ({ state }) =>
-        (state.data as CachedPlaylist | undefined)?.playlist?.name ===
-        RECOMMENDER_FEEDS.wave.playlistName,
+        isOwnServicePlaylist(
+          (state.data as CachedPlaylist | undefined)?.playlist,
+          RECOMMENDER_FEEDS.wave.playlistName,
+        ),
     },
     (data) =>
       data?.playlist && {

@@ -9,6 +9,7 @@ import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { usePlaylists } from "@/hooks/backend/usePlaylists";
+import { isOwnServicePlaylist } from "@/services/recommender/ownPlaylist";
 import { DOWNLOADS_NAME } from "@/services/recommender/playDownload";
 
 // Leads to the playlist of the tracks downloaded one by one. Nothing until the
@@ -22,8 +23,8 @@ export default function DownloadsCard() {
       void refetch();
     }, [refetch]),
   );
-  const playlist = data?.playlists?.playlist?.find(
-    ({ name }) => name === DOWNLOADS_NAME,
+  const playlist = data?.playlists?.playlist?.find((item) =>
+    isOwnServicePlaylist(item, DOWNLOADS_NAME),
   );
   if (!playlist) return null;
   return (

@@ -173,15 +173,20 @@ const useRecommenderBase = create<RecommenderStore>()(
       setReport: (report) => {
         set({ report });
       },
-      // Portion ids belong to one service, so another address drops them.
+      // Portion ids belong to one listener of one service, and the key says which
+      // listener, so another address or key drops them.
       setConfig: ({ serverUrl, apiKey }) => {
-        set((state) => ({
-          serverUrl,
-          apiKey,
-          openPortions: serverUrl === state.serverUrl ? state.openPortions : {},
-          requestWave: serverUrl === state.serverUrl ? state.requestWave : null,
-          restart: serverUrl === state.serverUrl ? state.restart : null,
-        }));
+        set((state) => {
+          const isSame =
+            serverUrl === state.serverUrl && apiKey === state.apiKey;
+          return {
+            serverUrl,
+            apiKey,
+            openPortions: isSame ? state.openPortions : {},
+            requestWave: isSame ? state.requestWave : null,
+            restart: isSame ? state.restart : null,
+          };
+        });
       },
       setConnected: (isConnected) => {
         set({ isConnected });

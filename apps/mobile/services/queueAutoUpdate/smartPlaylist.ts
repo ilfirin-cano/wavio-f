@@ -9,6 +9,7 @@ import {
   orderChanged,
 } from "@/services/queueAutoUpdate/mergeUpcoming";
 import { RECOMMENDER_FEEDS } from "@/services/recommender/feeds";
+import { isOwnServicePlaylist } from "@/services/recommender/ownPlaylist";
 import { sendWaveOrder } from "@/services/recommender/waveOrder";
 import { currentAuthScope, useAuthBase } from "@/stores/auth";
 import { withoutHidden } from "@/stores/hiddenTracks";
@@ -180,7 +181,7 @@ export async function refreshPlaylistQueue(): Promise<boolean> {
   const served = (playlist.entry ?? []).map(({ id }) => id);
   const followsWave =
     toppedUp &&
-    playlist.name === RECOMMENDER_FEEDS.wave.playlistName &&
+    isOwnServicePlaylist(playlist, RECOMMENDER_FEEDS.wave.playlistName) &&
     !orderChanged(served, [...listed.keys()]);
   if (followsWave && !shuffle) {
     const placed = upcoming

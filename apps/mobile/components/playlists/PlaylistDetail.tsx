@@ -115,6 +115,7 @@ import { isNotFoundError } from "@/services/notFound";
 import type { Child } from "@/services/openSubsonic/types";
 import { playTracks, togglePlayPause } from "@/services/player";
 import { refreshSnapshot } from "@/services/playlistSnapshot";
+import { isOwnServicePlaylist } from "@/services/recommender/ownPlaylist";
 import { WAVE_NAME } from "@/services/recommender/wavePlaylist";
 import useApp from "@/stores/app";
 import usePlaylists, { type PlaylistSortType } from "@/stores/playlists";
@@ -381,7 +382,8 @@ export default function PlaylistDetail() {
   const isToppedUp = useRecommender((store) => !!store.linkedPlaylists[id]);
   const linkPlaylist = useRecommender((store) => store.linkPlaylist);
   // Any playlist can be topped up; the service fills only this one itself.
-  const isMyWave = canTopUp && playlistData?.playlist?.name === WAVE_NAME;
+  const isMyWave =
+    canTopUp && isOwnServicePlaylist(playlistData?.playlist, WAVE_NAME);
   const listBottomPadding =
     screenBottomPadding + (isMyWave ? WAVE_STRIP_SPACE : 0);
   const scrollToArrivals = () => {

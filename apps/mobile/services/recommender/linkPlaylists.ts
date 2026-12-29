@@ -3,6 +3,7 @@ import {
   RECOMMENDER_FEEDS,
   type RecommenderFeed,
 } from "@/services/recommender/feeds";
+import { isOwnServicePlaylist } from "@/services/recommender/ownPlaylist";
 import { useRecommenderBase } from "@/stores/recommender";
 
 // Ties each feed without a playlist to the one the service made for it, going
@@ -19,8 +20,8 @@ export async function linkServicePlaylists(): Promise<string[]> {
   const playlists = response?.playlists?.playlist ?? [];
   const names: string[] = [];
   for (const feed of missing) {
-    const match = playlists.find(
-      (playlist) => playlist.name === RECOMMENDER_FEEDS[feed].playlistName,
+    const match = playlists.find((playlist) =>
+      isOwnServicePlaylist(playlist, RECOMMENDER_FEEDS[feed].playlistName),
     );
     if (!match) continue;
     useRecommenderBase.getState().linkPlaylist(match.id, feed);

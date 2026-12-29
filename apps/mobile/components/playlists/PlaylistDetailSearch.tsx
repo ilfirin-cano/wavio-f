@@ -26,6 +26,7 @@ import { useTrackFilter } from "@/hooks/useTrackFilter";
 import { useTrackListPress } from "@/hooks/useTrackListPress";
 import { useTrackSort } from "@/hooks/useTrackSort";
 import type { Child } from "@/services/openSubsonic/types";
+import { isOwnServicePlaylist } from "@/services/recommender/ownPlaylist";
 import { WAVE_NAME } from "@/services/recommender/wavePlaylist";
 import usePlaylists from "@/stores/playlists";
 import useRecommender from "@/stores/recommender";
@@ -108,7 +109,8 @@ export default function PlaylistDetailSearch() {
   const removeFromWave = useRemoveFromWave();
   const isServiceConnected = useRecommender((store) => store.isConnected);
   const isMyWave =
-    isServiceConnected && playlistData?.playlist?.name === WAVE_NAME;
+    isServiceConnected &&
+    isOwnServicePlaylist(playlistData?.playlist, WAVE_NAME);
   const handleRemoveFromPlaylist = useCallback(
     (displayIndex: string) => {
       const track = trackList?.[Number(displayIndex)];
