@@ -109,6 +109,24 @@ export type WaveInfo = {
   level: WaveLevel;
 };
 
+// A requested wave the service keeps, to be gone on with at any time.
+export type SavedWave = {
+  // Also the id of the portion that holds its tracks.
+  id: string;
+  about: WaveAbout;
+  title: string;
+  tracks: number;
+  unheard: number;
+  pending: number;
+  picking: boolean;
+  created: number;
+  heard: number | null;
+  // A newer wave may take its place.
+  replaceable: boolean;
+};
+
+export type SavedWaves = { waves: SavedWave[]; limit: number };
+
 export type CatalogKind = "track" | "artist";
 
 // A track or an artist found outside the library.

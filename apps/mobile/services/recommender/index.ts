@@ -8,6 +8,7 @@ import type {
   PortionOrdered,
   RecommenderConfig,
   RecommenderStatus,
+  SavedWaves,
   SingleDownload,
   SingleDownloads,
   WaveCatalog,
@@ -150,22 +151,60 @@ export const orderDownload = (artist: string, title: string) =>
     data: { artist, title },
   });
 
-export type ServedWave = "mine" | "request";
+let keepsWaves = false;
+
+// The two below came with service 0.0.37.
+export async function fetchSavedWaves(): Promise<SavedWaves> {
+  const saved = await recommenderRequest<SavedWaves>("/wave/list", {
+    notFoundIsExpected: true,
+  });
+  keepsWaves = true;
+  return saved;
+}
+
+export const forgetWave = (portionId: string) =>
+  recommenderRequest<{ removed: boolean }>(
+    `/wave/${encodeURIComponent(portionId)}`,
+    { method: "DELETE", endpoint: "/wave/:id" },
+  );
+
+// "mine", or the id of a requested wave.
+export type ServedWave = string;
+
+// A service before 0.0.37 knows the only requested wave it has as "request".
+async function toServedWave<T>(
+  wave: ServedWave,
+  send: (wave: string) => Promise<T>,
+): Promise<T> {
+  try {
+    return await send(encodeURIComponent(wave));
+  } catch (error) {
+    const isUnknown =
+      axios.isAxiosError(error) && error.response?.status === 404;
+    if (wave === "mine" || keepsWaves || !isUnknown) throw error;
+    return send("request");
+  }
+}
 
 // The two below came with service 0.0.35.
 export const reorderWave = (wave: ServedWave, songIds: string[]) =>
-  recommenderRequest<{ changed: boolean }>(`/wave/${wave}/order`, {
-    method: "PUT",
-    data: { navidrome_ids: songIds },
-    notFoundIsExpected: true,
-  });
+  toServedWave(wave, (name) =>
+    recommenderRequest<{ changed: boolean }>(`/wave/${name}/order`, {
+      method: "PUT",
+      data: { navidrome_ids: songIds },
+      endpoint: "/wave/:kind/order",
+      notFoundIsExpected: true,
+    }),
+  );
 
 export const removeWaveTrack = (wave: ServedWave, songId: string) =>
-  recommenderRequest<{ removed: boolean }>(
-    `/wave/${wave}/tracks/${encodeURIComponent(songId)}`,
-    {
-      method: "DELETE",
-      endpoint: "/wave/:kind/tracks/:id",
-      notFoundIsExpected: true,
-    },
+  toServedWave(wave, (name) =>
+    recommenderRequest<{ removed: boolean }>(
+      `/wave/${name}/tracks/${encodeURIComponent(songId)}`,
+      {
+        method: "DELETE",
+        endpoint: "/wave/:kind/tracks/:id",
+        notFoundIsExpected: true,
+      },
+    ),
   );

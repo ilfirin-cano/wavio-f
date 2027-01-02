@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createDynamicScopedStorage } from "@/config/storage";
+import { isSameAbout } from "@/services/recommender/about";
 import type { RecommenderFeed } from "@/services/recommender/feeds";
 import type { WaveAbout } from "@/services/recommender/types";
 import { currentAuthScope } from "@/stores/auth";
@@ -27,7 +28,7 @@ export type PortionReport = {
 // The listener's own wave, or one around a track, an artist or the favorites.
 export type WaveKind = "wave" | "request";
 
-// The last requested wave. The service keeps only one of them.
+// A requested wave: around a track, an artist or the favorites.
 export type RequestWave = {
   // Empty while it is being ordered, and when that failed.
   portionId: string;
@@ -68,17 +69,23 @@ interface RecommenderStore {
   // so tracks that got ready while the app was closed are still picked up.
   openPortions: Record<string, OpenPortion>;
   report: PortionReport | null;
+  // The one on the wave's screen: opened, started or played last.
   requestWave: RequestWave | null;
-  // Positions of its portion that are in the queue already.
-  requestQueued: number[];
+  // The one the queue plays from, once another is on the screen.
+  playedWave: RequestWave | null;
+  // Positions of a portion that are in the queue already.
+  requestQueued: { portionId: string; positions: number[] } | null;
   recentWaves: RecentWave[];
   restart: WaveRestart | null;
   waveSeen: WaveSeen | null;
   // The wave being waited for, with nothing to play yet. Not persisted.
   preparing: WaveKind | null;
   setRequestWave: (wave: RequestWave) => void;
-  setRequestQueued: (positions: number[]) => void;
-  setRequestOwed: (request: string | undefined) => void;
+  setPlayedWave: (wave: RequestWave | null) => void;
+  // Puts what a wave has become in its place, wherever it is kept.
+  updateWave: (portionId: string, wave: RequestWave) => void;
+  dropWave: (portionId: string) => void;
+  setRequestQueued: (portionId: string, positions: number[]) => void;
   rememberWave: (wave: RecentWave) => void;
   setRestart: (restart: WaveRestart | null) => void;
   setWaveSeen: (waveSeen: WaveSeen) => void;
@@ -104,7 +111,8 @@ const initialState = {
   openPortions: {} as Record<string, OpenPortion>,
   report: null as PortionReport | null,
   requestWave: null as RequestWave | null,
-  requestQueued: [] as number[],
+  playedWave: null as RequestWave | null,
+  requestQueued: null as RecommenderStore["requestQueued"],
   recentWaves: [] as RecentWave[],
   restart: null as WaveRestart | null,
   waveSeen: null as WaveSeen | null,
@@ -119,9 +127,6 @@ const without = <T>(record: Record<string, T>, id: string) => {
 
 const MAX_OVERTAKEN = 30;
 const MAX_RECENT_WAVES = 10;
-
-const isSameAbout = (a: WaveAbout, b: WaveAbout) =>
-  JSON.stringify(a) === JSON.stringify(b);
 
 function overtakenBy(portionId: string, previous: OpenPortion | undefined) {
   if (!previous) return [];
@@ -141,15 +146,27 @@ const useRecommenderBase = create<RecommenderStore>()(
       },
 
       setRequestWave: (requestWave) => {
-        set({ requestWave, requestQueued: [] });
+        set({ requestWave });
       },
-      setRequestQueued: (requestQueued) => {
-        set({ requestQueued });
+      setPlayedWave: (playedWave) => {
+        set({ playedWave });
       },
-      setRequestOwed: (owedRequest) => {
-        set(({ requestWave }) => ({
-          requestWave: requestWave && { ...requestWave, owedRequest },
+      updateWave: (portionId, wave) => {
+        set(({ requestWave, playedWave }) => ({
+          requestWave:
+            requestWave?.portionId === portionId ? wave : requestWave,
+          playedWave: playedWave?.portionId === portionId ? wave : playedWave,
         }));
+      },
+      dropWave: (portionId) => {
+        set(({ requestWave, playedWave }) => ({
+          requestWave:
+            requestWave?.portionId === portionId ? null : requestWave,
+          playedWave: playedWave?.portionId === portionId ? null : playedWave,
+        }));
+      },
+      setRequestQueued: (portionId, positions) => {
+        set({ requestQueued: { portionId, positions } });
       },
       rememberWave: (wave) => {
         set((state) => ({
@@ -184,6 +201,7 @@ const useRecommenderBase = create<RecommenderStore>()(
             apiKey,
             openPortions: isSame ? state.openPortions : {},
             requestWave: isSame ? state.requestWave : null,
+            playedWave: isSame ? state.playedWave : null,
             restart: isSame ? state.restart : null,
           };
         });
@@ -270,6 +288,7 @@ const useRecommenderBase = create<RecommenderStore>()(
           isConnected: false,
           openPortions: {},
           requestWave: null,
+          playedWave: null,
           restart: null,
           report: null,
         });
@@ -288,6 +307,7 @@ const useRecommenderBase = create<RecommenderStore>()(
         linkedPlaylists: state.linkedPlaylists,
         openPortions: state.openPortions,
         requestWave: state.requestWave,
+        playedWave: state.playedWave,
         requestQueued: state.requestQueued,
         recentWaves: state.recentWaves,
         restart: state.restart,
@@ -298,6 +318,17 @@ const useRecommenderBase = create<RecommenderStore>()(
 );
 
 const useRecommender = createSelectors(useRecommenderBase);
+
+export function findKnownWave(
+  portionId: string | undefined,
+): RequestWave | null {
+  const { requestWave, playedWave } = useRecommenderBase.getState();
+  if (!portionId) return null;
+  return (
+    [requestWave, playedWave].find((wave) => wave?.portionId === portionId) ??
+    null
+  );
+}
 
 export default useRecommender;
 export { useRecommenderBase };

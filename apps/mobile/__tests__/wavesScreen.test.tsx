@@ -1,6 +1,8 @@
 const mockNavigate = jest.fn();
 const mockReplace = jest.fn();
 const mockStart = jest.fn();
+const mockShow = jest.fn();
+let mockSaved: unknown[] | undefined;
 const mockPlayRequest = jest.fn();
 const mockSaveLevel = jest.fn(async (_: unknown) => {});
 let mockWaves: unknown[] = [];
@@ -103,6 +105,8 @@ jest.mock("@/hooks/useWaves", () => ({
   useWaves: () => ({ waves: mockWaves, levels: [{ id: "rare", title: "R" }] }),
   useSaveWaveLevel: () => ({ mutateAsync: mockSaveLevel }),
 }));
+jest.mock("@/hooks/useSavedWaves", () => ({ useSavedWaves: () => mockSaved }));
+jest.mock("@/config/queryClient", () => ({ queryClient: {} }));
 jest.mock("@/hooks/useCatalogSearch", () => ({
   useCatalogSearch: (...args: unknown[]) => mockCatalog(...args),
 }));
@@ -117,9 +121,9 @@ jest.mock("@/hooks/backend/useSearching", () => ({
   }),
 }));
 jest.mock("@/services/recommender/playWave", () => ({
-  isRequestWaveSource: () => false,
   playMyWave: jest.fn(),
   playRequestWave: (...args: unknown[]) => mockPlayRequest(...args),
+  showRequestWave: (...args: unknown[]) => mockShow(...args),
   startRequestWave: (...args: unknown[]) => mockStart(...args),
 }));
 jest.mock("@/utils/artwork", () => ({ artworkUrl: () => "" }));
@@ -150,6 +154,7 @@ const press = (testID: string) => act(async () => byId(testID).props.onPress());
 beforeEach(() => {
   jest.clearAllMocks();
   mockKind = "track";
+  mockSaved = undefined;
   mockCatalog.mockReturnValue({ isEnabled: false, items: [] });
   mockWaves = [
     { kind: "wave", section: "main", level: "known" },
@@ -269,3 +274,39 @@ test.each([
     expect(mockStart).toHaveBeenCalledWith(about, label);
   },
 );
+
+test("recent waves are the ones the service keeps, the last heard first", async () => {
+  const kept = (id: string, about: WaveAbout, heard: number | null) => ({
+    id,
+    about,
+    created: 1,
+    heard,
+    unheard: 3,
+    replaceable: about.kind !== "starred",
+  });
+  mockSaved = [
+    kept("p1", { kind: "artist", artist: "Aria" }, null),
+    kept("p2", TRACK, 5),
+    kept("p3", { kind: "starred" }, 9),
+  ];
+  useRecommenderBase.setState({
+    recentWaves: [{ label: "Gone", about: { kind: "artist", artist: "Gone" } }],
+  });
+  show(<WavesScreen />);
+  const shown = JSON.stringify(view.toJSON());
+  expect(shown.indexOf("Groza")).toBeGreaterThan(-1);
+  expect(shown.indexOf("Aria")).toBeGreaterThan(shown.indexOf("Groza"));
+  expect(shown).not.toContain("Gone");
+  await press("wave-recent-play");
+  expect(mockPlayRequest).toHaveBeenCalledWith({
+    portionId: "p2",
+    kind: "track",
+    label: "Kino — Groza",
+    about: TRACK,
+  });
+  await press("wave-starred");
+  expect(mockShow).toHaveBeenCalledWith(
+    expect.objectContaining({ portionId: "p3" }),
+  );
+  expect(mockStart).not.toHaveBeenCalled();
+});

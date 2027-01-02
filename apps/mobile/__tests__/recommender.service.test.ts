@@ -3,6 +3,7 @@ jest.mock("axios", () => ({
   __esModule: true,
   default: {
     create: () => ({ request: (config: unknown) => mockRequest(config) }),
+    isAxiosError: (error: object) => "response" in error,
   },
 }));
 jest.mock("@/services/errorReporting", () => ({ reportError: jest.fn() }));
@@ -12,9 +13,11 @@ jest.mock("@/stores/recommender", () => ({
 }));
 
 import {
+  fetchSavedWaves,
   fetchWave,
   NotARecommenderError,
   orderWave,
+  reorderWave,
   testConnection,
 } from "@/services/recommender";
 
@@ -43,4 +46,20 @@ test("a page that answers but is not the service fails the check", async () => {
     testConnection({ serverUrl: "http://other", apiKey: "k" }),
   ).rejects.toThrow(NotARecommenderError);
   expect(mockRequest.mock.calls[0][0].baseURL).toBe("http://other/api/v1");
+});
+
+test("a service that keeps one wave is asked about it by its old name", async () => {
+  const unknown = Object.assign(new Error("404"), {
+    response: { status: 404 },
+  });
+  const paths = () => mockRequest.mock.calls.map(([{ url }]) => url);
+  mockRequest.mockRejectedValueOnce(unknown).mockResolvedValue({ data: {} });
+  await reorderWave("p1", ["a"]);
+  expect(paths()).toEqual(["/wave/p1/order", "/wave/request/order"]);
+
+  await fetchSavedWaves();
+  mockRequest.mockClear();
+  mockRequest.mockRejectedValue(unknown);
+  await expect(reorderWave("p1", ["a"])).rejects.toBe(unknown);
+  expect(paths()).toEqual(["/wave/p1/order"]);
 });

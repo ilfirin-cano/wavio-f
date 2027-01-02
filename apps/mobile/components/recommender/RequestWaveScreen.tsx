@@ -2,7 +2,14 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useRouter } from "expo-router";
 import ArrowLeft from "lucide-react-native/icons/arrow-left";
 import RefreshCw from "lucide-react-native/icons/refresh-cw";
-import { useCallback, useMemo, useRef } from "react";
+import Trash2 from "lucide-react-native/icons/trash-2";
+import {
+  type ComponentType,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityIndicator } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -14,6 +21,7 @@ import PendingTrack from "@/components/recommender/PendingTrack";
 import WaveProgressStrip, {
   WAVE_STRIP_SPACE,
 } from "@/components/recommender/WaveProgressStrip";
+import ConfirmActionDialog from "@/components/settings/ConfirmActionDialog";
 import TrackListItem from "@/components/tracks/TrackListItem";
 import { Box } from "@/components/ui/box";
 import { Heading } from "@/components/ui/heading";
@@ -23,7 +31,9 @@ import { VStack } from "@/components/ui/vstack";
 import { useIsPlaying } from "@/hooks/player";
 import { useRemoveFromWave } from "@/hooks/useRemoveFromWave";
 import { useRequestWave } from "@/hooks/useRequestWave";
+import { useSavedWaves } from "@/hooks/useSavedWaves";
 import { useScreenBottomPadding } from "@/hooks/useScreenBottomPadding";
+import { useSettingsToast } from "@/hooks/useSettingsToast";
 import { useTrackListPress } from "@/hooks/useTrackListPress";
 import type { Child } from "@/services/openSubsonic/types";
 import {
@@ -34,6 +44,7 @@ import {
   restartRequestWave,
   startRequestWave,
 } from "@/services/recommender/playWave";
+import { removeSavedWave } from "@/services/recommender/savedWaves";
 import type { PortionItem } from "@/services/recommender/types";
 import useQueue from "@/stores/queue";
 import useRecommender from "@/stores/recommender";
@@ -42,6 +53,30 @@ import { goBackOrHome } from "@/utils/navigation";
 type Row =
   | { kind: "song"; id: string; song: Child }
   | { kind: "pending"; id: string; item: PortionItem };
+
+function WaveAction({
+  testID,
+  label,
+  Icon,
+  onPress,
+  disabled,
+}: {
+  testID: string;
+  label: string;
+  Icon: ComponentType<{ size?: number; color?: string }>;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  const [white] = Uniwind.getCSSVariable(["--color-white"]) as string[];
+  return (
+    <FadeOutScaleDown testID={testID} onPress={onPress} disabled={disabled}>
+      <HStack className="items-center gap-x-2 rounded-full border border-primary-400 px-4 py-2">
+        <Icon size={16} color={white} />
+        <Text className="text-white">{label}</Text>
+      </HStack>
+    </FadeOutScaleDown>
+  );
+}
 
 export default function RequestWaveScreen() {
   const { t } = useTranslation();
@@ -83,8 +118,9 @@ export default function RequestWaveScreen() {
   );
   const removeFromWave = useRemoveFromWave();
   const handleRemove = useCallback(
-    (index: string) => void removeFromWave("request", songs[Number(index)]?.id),
-    [removeFromWave, songs],
+    (index: string) =>
+      void removeFromWave(wave?.portionId ?? "", songs[Number(index)]?.id),
+    [removeFromWave, songs, wave?.portionId],
   );
   const isPlaying = useIsPlaying() && isCurrent;
 
@@ -136,6 +172,20 @@ export default function RequestWaveScreen() {
 
   const isChosen = wave?.kind === "track" || wave?.kind === "artist";
 
+  const isSaved = !!useSavedWaves()?.some(({ id }) => id === wave?.portionId);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const { showErrorToast } = useSettingsToast();
+  const handleRemoveWave = async () => {
+    setIsRemoving(false);
+    if (!wave) return;
+    try {
+      await removeSavedWave(wave.portionId);
+      goBackOrHome(router);
+    } catch {
+      showErrorToast(t("app.wave.removeWaveFailed"));
+    }
+  };
+
   const handleRetry = () => {
     if (isError) void refetch();
     else if (wave?.about) void startRequestWave(wave.about, wave.label);
@@ -166,16 +216,6 @@ export default function RequestWaveScreen() {
                   })}
           </Heading>
         </VStack>
-        {!!wave?.portionId && !!wave.about && (
-          <FadeOutScaleDown
-            testID="request-wave-restart"
-            className="p-2"
-            onPress={() => restartRequestWave(wave)}
-            disabled={preparing || isPicking}
-          >
-            <RefreshCw size={24} color={white} />
-          </FadeOutScaleDown>
-        )}
         {wave && (
           <PlayPauseButton
             testID="request-wave-play"
@@ -225,6 +265,25 @@ export default function RequestWaveScreen() {
                 </Text>
               </FadeOutScaleDown>
             )}
+            {!!wave?.portionId && !!wave.about && (
+              <HStack className="gap-x-3">
+                <WaveAction
+                  testID="request-wave-restart"
+                  label={t("app.wave.startOver")}
+                  Icon={RefreshCw}
+                  onPress={() => restartRequestWave(wave)}
+                  disabled={preparing || isPicking}
+                />
+                {isSaved && (
+                  <WaveAction
+                    testID="request-wave-remove"
+                    label={t("app.shared.delete")}
+                    Icon={Trash2}
+                    onPress={() => setIsRemoving(true)}
+                  />
+                )}
+              </HStack>
+            )}
           </VStack>
         }
         ListFooterComponent={isCurrent ? <OfflineReserveTracks /> : null}
@@ -239,6 +298,16 @@ export default function RequestWaveScreen() {
         isPaused={isPaused}
         problem={problem}
         onPress={scrollToArrivals}
+      />
+      <ConfirmActionDialog
+        isOpen={isRemoving}
+        onClose={() => setIsRemoving(false)}
+        title={t("app.wave.removeTitle")}
+        description={t("app.wave.removeMessage")}
+        cancelLabel={t("app.shared.cancel")}
+        confirmLabel={t("app.shared.delete")}
+        confirmVariant="danger"
+        onConfirm={handleRemoveWave}
       />
     </Box>
   );

@@ -12,7 +12,7 @@ import useQueue, {
   type QueueSource,
   upcomingIndicesOf,
 } from "@/stores/queue";
-import { useRecommenderBase } from "@/stores/recommender";
+import { findKnownWave, useRecommenderBase } from "@/stores/recommender";
 
 export class NotInWaveError extends Error {
   constructor() {
@@ -23,10 +23,10 @@ export class NotInWaveError extends Error {
 
 // The wave the service keeps that a queue plays from, if any.
 export function servedWaveOf(source: QueueSource): ServedWave | null {
-  const { isConnected, requestWave } = useRecommenderBase.getState();
+  const { isConnected } = useRecommenderBase.getState();
   if (!isConnected || !source?.id) return null;
   if (source.type === "wave") {
-    return source.id === requestWave?.portionId ? "request" : null;
+    return findKnownWave(source.id)?.portionId ?? null;
   }
   const isMine =
     source.type === "playlist" &&
@@ -57,7 +57,7 @@ export async function removeFromWave(
   const { removed } = await removeWaveTrack(wave, songId);
   if (!removed) throw new NotInWaveError();
   dropFromQueue(wave, songId);
-  if (wave === "request") {
+  if (wave !== "mine") {
     void queryClient.invalidateQueries({
       queryKey: ["recommender", "portion"],
     });

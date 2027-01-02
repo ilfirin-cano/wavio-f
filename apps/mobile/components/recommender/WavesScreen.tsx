@@ -25,16 +25,23 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { useIsPlaying } from "@/hooks/player";
 import { useIsOnline } from "@/hooks/useIsOnline";
+import { useSavedWaves } from "@/hooks/useSavedWaves";
 import { useScreenBottomPadding } from "@/hooks/useScreenBottomPadding";
 import { useWaves, type WaveEntry } from "@/hooks/useWaves";
 import { useWaveText } from "@/hooks/useWaveText";
+import { isSameAbout } from "@/services/recommender/about";
 import {
-  isRequestWaveSource,
   playMyWave,
   playRequestWave,
+  showRequestWave,
   startRequestWave,
 } from "@/services/recommender/playWave";
-import type { WaveAbout } from "@/services/recommender/types";
+import {
+  asRequestWave,
+  findSaved,
+  waveLabel,
+} from "@/services/recommender/savedWaves";
+import type { SavedWave, WaveAbout } from "@/services/recommender/types";
 import useQueue from "@/stores/queue";
 import useRecommender, { type RecentWave } from "@/stores/recommender";
 import { goBackOrHome } from "@/utils/navigation";
@@ -105,8 +112,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const isSameAbout = (a: WaveAbout, b: WaveAbout | undefined) =>
-  JSON.stringify(a) === JSON.stringify(b);
+const lastActive = ({ created, heard }: SavedWave) =>
+  Math.max(created, heard ?? 0);
 
 export default function WavesScreen() {
   const { t } = useTranslation();
@@ -119,11 +126,11 @@ export default function WavesScreen() {
   const { titleOf, levelOf } = useWaveText();
   const recentWaves = useRecommender((store) => store.recentWaves);
   const requestWave = useRecommender((store) => store.requestWave);
-  const isRequestCurrent = useQueue(
-    (store) =>
-      !!requestWave?.portionId &&
-      store.currentIndex != null &&
-      isRequestWaveSource(store.source, requestWave),
+  const saved = useSavedWaves();
+  const playingId = useQueue((store) =>
+    store.currentIndex != null && store.source?.type === "wave"
+      ? store.source.id
+      : undefined,
   );
   const isPlaying = useIsPlaying();
 
@@ -134,37 +141,53 @@ export default function WavesScreen() {
     settingsRef.current?.present();
   };
 
-  const isPlayingAbout = (about: WaveAbout) =>
-    isPlaying && isRequestCurrent && isSameAbout(about, requestWave?.about);
-  const isLast = (about: WaveAbout) =>
-    !!requestWave?.portionId && isSameAbout(about, requestWave.about);
-  // The service keeps the tracks of the last wave only, so any other one has to
-  // be ordered before there is something to show.
-  const open = (wave: RecentWave) => {
-    if (isLast(wave.about)) router.navigate("/wave");
-    else play(wave);
+  // The wave about the same thing that has its tracks already. A service before
+  // 0.0.37 keeps those of the last wave only, and doesn't tell.
+  const keptWave = ({ about, label }: RecentWave) => {
+    const found = saved && findSaved(saved, about);
+    if (found) return asRequestWave(found, label);
+    return !saved &&
+      requestWave?.portionId &&
+      isSameAbout(about, requestWave.about)
+      ? requestWave
+      : undefined;
   };
-  // Goes on with the wave when it is the last one, and orders it again if not.
-  const play = ({ about, label }: RecentWave) => {
-    if (isLast(about) && requestWave) {
-      playRequestWave(requestWave);
+  const isPlayingWave = (wave: RecentWave) =>
+    isPlaying && !!playingId && keptWave(wave)?.portionId === playingId;
+  const open = (wave: RecentWave) => {
+    const kept = keptWave(wave);
+    if (!kept) return play(wave);
+    showRequestWave(kept);
+    router.navigate("/wave");
+  };
+  // Goes on with the wave, or orders it when there is nothing of it yet.
+  const play = (wave: RecentWave) => {
+    const kept = keptWave(wave);
+    if (kept) {
+      playRequestWave(kept);
       return;
     }
-    void startRequestWave(about, label);
+    void startRequestWave(wave.about, wave.label);
     router.navigate("/wave");
   };
   const aboutKind = ({ kind }: WaveEntry) => ({ kind }) as WaveAbout;
-  const startNow = (wave: WaveEntry) => {
-    void startRequestWave(aboutKind(wave), titleOf(wave));
-    router.navigate("/wave");
-  };
+  const recent: (RecentWave & { unheard?: number })[] = saved
+    ? saved
+        .filter(({ replaceable }) => replaceable)
+        .sort((a, b) => lastActive(b) - lastActive(a))
+        .map(({ about, unheard }) => ({
+          about,
+          label: waveLabel(about),
+          unheard,
+        }))
+    : recentWaves;
 
   const settingsWave = waves.find(({ kind }) => kind === settingsKind);
   const handleStart = () => {
     settingsRef.current?.dismiss();
     if (!settingsWave) return;
     if (settingsWave.kind === "wave") void playMyWave({ toggle: false });
-    else startNow(settingsWave);
+    else play({ about: aboutKind(settingsWave), label: titleOf(settingsWave) });
   };
 
   const mine = waves.find(({ section }) => section === "main");
@@ -203,31 +226,31 @@ export default function WavesScreen() {
           <DownloadsCard />
         </Box>
         <Section title={t("app.wave.sections.now")}>
-          {immediate.map((wave) => {
-            const recent = { about: aboutKind(wave), label: titleOf(wave) };
+          {immediate.map((entry) => {
+            const wave = { about: aboutKind(entry), label: titleOf(entry) };
             return (
               <WaveRow
-                key={wave.kind}
-                testID={`wave-${wave.kind}`}
-                kind={wave.kind}
-                title={titleOf(wave)}
-                subtitle={levelOf(wave.level)}
-                onPress={() => open(recent)}
+                key={entry.kind}
+                testID={`wave-${entry.kind}`}
+                kind={entry.kind}
+                title={titleOf(entry)}
+                subtitle={levelOf(entry.level)}
+                onPress={() => open(wave)}
                 disabled={!isOnline}
               >
-                {wave.level && (
+                {entry.level && (
                   <FadeOutScaleDown
-                    testID={`wave-${wave.kind}-settings`}
+                    testID={`wave-${entry.kind}-settings`}
                     className="p-2"
-                    onPress={() => openSettings(wave.kind)}
+                    onPress={() => openSettings(entry.kind)}
                   >
                     <SlidersHorizontal size={24} color={white} />
                   </FadeOutScaleDown>
                 )}
                 <PlayPauseButton
-                  testID={`wave-${wave.kind}-play`}
-                  isPlaying={isPlayingAbout(recent.about)}
-                  onPress={() => play(recent)}
+                  testID={`wave-${entry.kind}-play`}
+                  isPlaying={isPlayingWave(wave)}
+                  onPress={() => play(wave)}
                   size={44}
                   iconSize={20}
                   color={white}
@@ -258,10 +281,10 @@ export default function WavesScreen() {
             </WaveRow>
           ))}
         </Section>
-        {recentWaves.length > 0 && (
+        {recent.length > 0 && (
           <Section title={t("app.wave.sections.recent")}>
-            {recentWaves.map((recent) => {
-              const { about, label } = recent;
+            {recent.map((wave) => {
+              const { about, label, unheard } = wave;
               const isTrack = about.kind === "track";
               const kindTitle = titleOf({
                 kind: about.kind,
@@ -273,16 +296,20 @@ export default function WavesScreen() {
                   testID="wave-recent"
                   kind={about.kind}
                   title={isTrack ? about.title : label}
-                  subtitle={
-                    isTrack ? `${kindTitle} · ${about.artist}` : kindTitle
-                  }
-                  onPress={() => open(recent)}
+                  subtitle={[
+                    kindTitle,
+                    isTrack && about.artist,
+                    !!unheard && t("app.wave.newTracks", { count: unheard }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  onPress={() => open(wave)}
                   disabled={!isOnline}
                 >
                   <PlayPauseButton
                     testID="wave-recent-play"
-                    isPlaying={isPlayingAbout(about)}
-                    onPress={() => play(recent)}
+                    isPlaying={isPlayingWave(wave)}
+                    onPress={() => play(wave)}
                     size={44}
                     iconSize={20}
                     color={white}

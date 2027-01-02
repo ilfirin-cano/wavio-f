@@ -139,10 +139,11 @@ export default function QueueDetail() {
 
   const isServiceConnected = useRecommender((state) => state.isConnected);
   const requestWaveId = useRecommender((state) => state.requestWave?.portionId);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: servedWaveOf reads the last two from the store
+  const playedWaveId = useRecommender((state) => state.playedWave?.portionId);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: servedWaveOf reads the last three from the store
   const wave = useMemo(
     () => servedWaveOf(source),
-    [source, isServiceConnected, requestWaveId],
+    [source, isServiceConnected, requestWaveId, playedWaveId],
   );
   const removeFromWave = useRemoveFromWave();
   const handleRemoveFromWave = useCallback(

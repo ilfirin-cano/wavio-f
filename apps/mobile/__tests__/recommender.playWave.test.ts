@@ -48,6 +48,8 @@ jest.mock("@/services/recommender", () => ({
   orderWave: jest.fn(),
   extendWave: jest.fn(),
   fetchWave: jest.fn(),
+  fetchSavedWaves: jest.fn(),
+  forgetWave: jest.fn(),
 }));
 let mockAddedAt = new Map<string, number>();
 jest.mock("@/services/recommender/myWave", () => ({
@@ -81,7 +83,12 @@ import {
   feedExpectsTracks,
   feedOwnsQueue,
 } from "@/services/playback/queueFeed";
-import { extendWave, fetchWave, orderWave } from "@/services/recommender";
+import {
+  extendWave,
+  fetchSavedWaves,
+  fetchWave,
+  orderWave,
+} from "@/services/recommender";
 import {
   continueRestart,
   followPlayingRequestWave,
@@ -91,6 +98,7 @@ import {
   requestSource,
   restartMyWave,
   restartRequestWave,
+  showRequestWave,
   startRequestWave,
 } from "@/services/recommender/playWave";
 import { splitWave } from "@/services/recommender/wavePlaylist";
@@ -501,7 +509,7 @@ test("a requested wave started over keeps the old one until it is taken", async 
 const playWaveFromQueue = (ids: string, queued: number[], portionId = "p1") => {
   const wave = { portionId, kind: "artist", label: "Кино" } as const;
   useRecommenderBase.getState().setRequestWave(wave);
-  useRecommenderBase.getState().setRequestQueued(queued);
+  useRecommenderBase.getState().setRequestQueued(portionId, queued);
   useQueue
     .getState()
     .playNow(songs(ids) as QueueTrack[], 0, requestSource(wave), false);
@@ -606,4 +614,64 @@ test("track and artist waves are remembered, the newest first", async () => {
     { label: "Кино", about: kino },
     { label: "Ария", about: aria },
   ]);
+});
+
+const KINO = { kind: "artist", artist: "Кино" } as const;
+const saves = (...ids: string[]) =>
+  (fetchSavedWaves as jest.Mock).mockResolvedValue({
+    waves: ids.map((id) => ({ id, about: { ...KINO, title: "" } })),
+  });
+
+test("a wave the service has already goes on instead of being ordered", async () => {
+  saves("kept");
+  fetchPortion.mockResolvedValue(portion({ n1: "ready" }, true));
+  await startRequestWave({ kind: "artist", artist: " кино" }, "Кино");
+  await settle();
+  expect(order).not.toHaveBeenCalled();
+  expect(fetchPortion).toHaveBeenCalledWith("kept");
+  expect(queue()).toMatchObject({ ids: "n1", source: "Кино" });
+});
+
+test("a wave goes on growing while another one is on the screen", async () => {
+  playWaveFromQueue("n1", [1]);
+  showRequestWave({ portionId: "p2", kind: "starred", label: "Favorites" });
+  fetchPortion.mockResolvedValue(portion({ n1: "ready", n2: "ready" }, true));
+  expect(feedOwnsQueue()).toBe(true);
+  followPlayingRequestWave();
+  await settle();
+  expect(queue().ids).toBe("n1 n2");
+  expect(useRecommenderBase.getState().requestWave?.portionId).toBe("p2");
+});
+
+test("a wave that lost its place is asked for again near its end", async () => {
+  const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+  playWaveFromQueue("n1", [1], "old");
+  useRecommenderBase.getState().setRequestWave({
+    portionId: "old",
+    kind: "artist",
+    label: "Кино",
+    about: KINO,
+  });
+  extend.mockRejectedValue(answered(409));
+  fetchPortion.mockImplementation(async (id: string) =>
+    id === "old"
+      ? portion({ n1: "ready" }, true)
+      : portion({ m1: "ready" }, true),
+  );
+  followPlayingRequestWave();
+  await settle();
+  await settle();
+  expect(order).toHaveBeenCalledWith(expect.objectContaining({ about: KINO }));
+  expect(queue().ids).toBe("n1 m1");
+  expect(useRecommenderBase.getState().requestWave?.portionId).toBe("p1");
+  quiet.mockRestore();
+});
+
+test("a removed wave is not extended", async () => {
+  playWaveFromQueue("n1", [1]);
+  useRecommenderBase.getState().dropWave("p1");
+  followPlayingRequestWave();
+  await settle();
+  expect(fetchPortion).not.toHaveBeenCalled();
+  expect(feedOwnsQueue()).toBe(false);
 });
