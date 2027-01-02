@@ -500,7 +500,7 @@
 				"kinds": {
 					"wave": {
 						"title": "My Wave",
-						"description": "New tracks based on what you play and your favorite artists"
+						"description": "New tracks based on what you play and your favorites"
 					},
 					"starred": {
 						"title": "Similar to favorites",
@@ -529,6 +529,11 @@
 				},
 				"levelHint": "Remembered for this wave",
 				"levelHintMine": "Remembered for this wave. Tracks already picked stay in it.",
+				"ownShareTitle": "The artist's own songs",
+				"ownShareHint": "The rest are similar to them",
+				"ownSourcesTitle": "Its own sources",
+				"ownSourcesHint": "How much each source gives to this wave only. Off: as set for all waves.",
+				"ownSourcesHintExact": "Which sources this wave asks. A source at 0% is not asked; other shares make no difference here.",
 				"levelError": "The setting couldn't be saved. Check the connection to the service.",
 				"states": {
 					"waiting": "Waiting",
@@ -1568,6 +1573,10 @@
 						"slskdNotice": "The service can't reach slskd: {{error}}",
 						"navidromeNotice": "The service isn't connected to Navidrome, so new tracks only show up after Navidrome's own library scan. Connect it in the settings of the service.",
 						"lastOrder": "Last order: {{picked}} picked, {{downloaded}} downloaded, {{pending}} in progress",
+						"settingsTitle": "How waves are picked",
+						"settingsHint": "Shared by all waves and everyone who uses this service. Tap a number to type it in.",
+						"settingsReadOnly": "Shared by everyone, so only the owner of the service can change this.",
+						"settingsUnsupported": "Update the recommendation service to change how it picks tracks from here.",
 						"playlistsTitle": "Playlists it tops up",
 						"playlistsEmpty": "None yet. Open a playlist, then its menu, and choose “Top up with recommendations”.",
 						"playlistDescription": "Turn off to leave this playlist as it is",

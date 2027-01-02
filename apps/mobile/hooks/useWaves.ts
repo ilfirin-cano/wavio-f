@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
-import { fetchWaves, saveWaveLevel } from "@/services/recommender";
+import { fetchWaves, saveWave } from "@/services/recommender";
 import type {
   WaveCatalog,
+  WaveChanges,
   WaveInfo,
-  WaveLevel,
 } from "@/services/recommender/types";
 import useRecommender from "@/stores/recommender";
 
-const WAVES_QUERY_KEY = ["recommender", "waves"];
+export const WAVES_QUERY_KEY = ["recommender", "waves"];
 const STALE_MS = 60_000;
 
 // What every service can do. The names shown come from the app's translations.
@@ -34,17 +34,23 @@ export function useWaves() {
   return {
     waves,
     levels: data?.levels ?? [],
+    sources: data?.sources ?? [],
+    sourceShares: data?.source_shares,
+    isEditable: data?.editable ?? false,
     // The service is older than 0.0.29.
     isUnsupported: axios.isAxiosError(error) && error.response?.status === 404,
   };
 }
 
-export function useSaveWaveLevel() {
+export function useSaveWave() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ kind, level }: { kind: string; level: WaveLevel }) =>
-      saveWaveLevel(kind, level),
-    onMutate: async ({ kind, level }) => {
+    mutationKey: WAVES_QUERY_KEY,
+    // One after another, so that the last tap is the one that stays.
+    scope: { id: "recommender-waves" },
+    mutationFn: ({ kind, changes }: { kind: string; changes: WaveChanges }) =>
+      saveWave(kind, changes),
+    onMutate: async ({ kind, changes }) => {
       await queryClient.cancelQueries({ queryKey: WAVES_QUERY_KEY });
       queryClient.setQueryData<WaveCatalog>(
         WAVES_QUERY_KEY,
@@ -52,12 +58,14 @@ export function useSaveWaveLevel() {
           catalog && {
             ...catalog,
             waves: catalog.waves.map((wave) =>
-              wave.kind === kind ? { ...wave, level } : wave,
+              wave.kind === kind ? { ...wave, ...changes } : wave,
             ),
           },
       );
     },
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: WAVES_QUERY_KEY }),
+      queryClient.isMutating({ mutationKey: WAVES_QUERY_KEY }) > 1
+        ? undefined
+        : queryClient.invalidateQueries({ queryKey: WAVES_QUERY_KEY }),
   });
 }

@@ -9,6 +9,7 @@ let mockWaves: unknown[] = [];
 let mockKind = "track";
 const mockCatalog = jest.fn();
 
+let mockShared: object = {};
 jest.mock("@/config/storage", () => {
   const make = () => ({
     setItem: () => {},
@@ -44,7 +45,8 @@ jest.mock("uniwind", () => ({
   Uniwind: { getCSSVariable: (names: string[]) => names.map(() => "#fff") },
 }));
 jest.mock("@gorhom/bottom-sheet", () => ({
-  BottomSheetView: require("react-native").View,
+  BottomSheetScrollView: require("react-native").View,
+  BottomSheetTextInput: require("react-native").TextInput,
 }));
 jest.mock("@/components/CenteredBottomSheetModal", () => {
   const { useImperativeHandle } = require("react");
@@ -59,6 +61,12 @@ jest.mock("@/components/CenteredBottomSheetModal", () => {
 jest.mock("@/components/FadeOutScaleDown", () => ({
   __esModule: true,
   default: require("react-native").Pressable,
+}));
+jest.mock("@/components/settings/SettingsRows", () => ({
+  SettingsToggleRow: (props: object) => {
+    const { Switch } = require("react-native");
+    return <Switch testID="wave-own-sources" {...props} />;
+  },
 }));
 jest.mock("@/components/PlayPauseButton", () => ({
   __esModule: true,
@@ -102,8 +110,12 @@ jest.mock("@/hooks/useSettingsToast", () => ({
   useSettingsToast: () => ({ showErrorToast: () => {} }),
 }));
 jest.mock("@/hooks/useWaves", () => ({
-  useWaves: () => ({ waves: mockWaves, levels: [{ id: "rare", title: "R" }] }),
-  useSaveWaveLevel: () => ({ mutateAsync: mockSaveLevel }),
+  useWaves: () => ({
+    waves: mockWaves,
+    levels: [{ id: "rare", title: "R" }],
+    ...mockShared,
+  }),
+  useSaveWave: () => ({ mutateAsync: mockSaveLevel }),
 }));
 jest.mock("@/hooks/useSavedWaves", () => ({ useSavedWaves: () => mockSaved }));
 jest.mock("@/config/queryClient", () => ({ queryClient: {} }));
@@ -155,6 +167,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockKind = "track";
   mockSaved = undefined;
+  mockShared = {};
+  mockSaveLevel.mockResolvedValue(undefined);
   mockCatalog.mockReturnValue({ isEnabled: false, items: [] });
   mockWaves = [
     { kind: "wave", section: "main", level: "known" },
@@ -219,7 +233,7 @@ test("the settings save the level before the wave is started", async () => {
   await press("wave-level-rare");
   expect(mockSaveLevel).toHaveBeenCalledWith({
     kind: "starred",
-    level: "rare",
+    changes: { level: "rare" },
   });
   await act(async () => void byId("wave-settings-start").props.onPress());
   expect(mockStart).not.toHaveBeenCalled();
@@ -309,4 +323,64 @@ test("recent waves are the ones the service keeps, the last heard first", async 
     expect.objectContaining({ portionId: "p3" }),
   );
   expect(mockStart).not.toHaveBeenCalled();
+});
+
+test("a wave gets its own sources and share of the artist's songs", async () => {
+  const shares = { yandex: 50, deezer: 50 };
+  const artist = (source_shares: object | null) => {
+    mockWaves = [
+      {
+        kind: "artist",
+        section: "choose",
+        level: "known",
+        own_share: 25,
+        source_shares,
+      },
+    ];
+  };
+  mockKind = "artist";
+  mockShared = {
+    sources: [
+      { id: "yandex", title: "Yandex" },
+      { id: "deezer", title: "Deezer" },
+    ],
+    sourceShares: shares,
+    isEditable: true,
+  };
+  artist(null);
+  show(<WavePickScreen />);
+  expect(byId("source-yandex")).toBeUndefined();
+  await press("wave-own-share-more");
+  act(() => byId("wave-own-sources").props.onToggle(true));
+  act(() => view.unmount());
+  artist(shares);
+  show(<WavePickScreen />);
+  await press("source-deezer-less");
+  act(() => byId("wave-own-sources").props.onToggle(false));
+  expect(mockSaveLevel.mock.calls).toEqual(
+    [
+      { own_share: 30 },
+      { source_shares: shares },
+      { source_shares: { yandex: 55, deezer: 45 } },
+      { source_shares: null },
+    ].map((changes) => [{ kind: "artist", changes }]),
+  );
+});
+
+test("nothing shared is offered by an older service or changed without the owner's key", async () => {
+  mockWaves = [
+    { kind: "starred", section: "now", level: "known", source_shares: null },
+  ];
+  show(<WavesScreen />);
+  await press("wave-starred-settings");
+  expect(byId("wave-own-sources")).toBeUndefined();
+  act(() => view.unmount());
+  mockShared = {
+    sourceShares: { yandex: 100 },
+    sources: [],
+    isEditable: false,
+  };
+  show(<WavesScreen />);
+  await press("wave-starred-settings");
+  expect(byId("wave-own-sources").props.disabled).toBe(true);
 });

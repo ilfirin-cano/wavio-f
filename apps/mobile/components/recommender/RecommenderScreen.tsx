@@ -11,6 +11,7 @@ import FieldError, {
   showFieldError,
 } from "@/components/forms/FieldError";
 import UrlInputField from "@/components/forms/UrlInputField";
+import RecommenderSettings from "@/components/recommender/RecommenderSettings";
 import SettingsNotice from "@/components/settings/SettingsNotice";
 import {
   SettingsSectionTitle,
@@ -25,6 +26,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { usePlaylists } from "@/hooks/backend/usePlaylists";
+import { PICK_SETTINGS_QUERY_KEY } from "@/hooks/useRecommenderSettings";
 import { useSettingsToast } from "@/hooks/useSettingsToast";
 import { fetchStatus, testConnection } from "@/services/recommender";
 import { linkServicePlaylists } from "@/services/recommender/linkPlaylists";
@@ -80,6 +82,7 @@ export default function RecommenderScreen() {
         const nextStatus = await testConnection({ serverUrl, apiKey });
         queryClient.setQueryData(STATUS_QUERY_KEY, nextStatus);
         setConfig({ serverUrl, apiKey });
+        void queryClient.resetQueries({ queryKey: PICK_SETTINGS_QUERY_KEY });
         setConnected(true);
         form.reset({ serverUrl, apiKey });
         const names = await linkServicePlaylists().catch((error) => {
@@ -109,6 +112,7 @@ export default function RecommenderScreen() {
   const handleRemove = () => {
     clearConfig();
     queryClient.removeQueries({ queryKey: STATUS_QUERY_KEY });
+    queryClient.removeQueries({ queryKey: PICK_SETTINGS_QUERY_KEY });
     form.reset({ serverUrl: "", apiKey: "" });
     showSuccessToast(t("app.settings.integrations.recommender.removedMessage"));
   };
@@ -237,6 +241,7 @@ export default function RecommenderScreen() {
                   .join("\n")}
               />
             )}
+            <RecommenderSettings />
             <SettingsSectionTitle
               title={t("app.settings.integrations.recommender.playlistsTitle")}
             />

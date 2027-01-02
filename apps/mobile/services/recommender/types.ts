@@ -107,7 +107,16 @@ export type WaveInfo = {
   description: string;
   section: "main" | "now" | "choose";
   level: WaveLevel;
+  // Null while the wave goes by the shares common to all. Unset before service
+  // 0.0.38, as the one below.
+  source_shares?: SourceShares | null;
+  // Percent of the artist's own songs in the wave by artist.
+  own_share?: number;
 };
+
+export type WaveChanges = Partial<
+  Pick<WaveInfo, "level" | "source_shares" | "own_share">
+>;
 
 // A requested wave the service keeps, to be gone on with at any time.
 export type SavedWave = {
@@ -163,4 +172,31 @@ export type SingleDownloads = {
 export type WaveCatalog = {
   waves: WaveInfo[];
   levels: { id: WaveLevel; title: string }[];
+  // The rest came with service 0.0.38.
+  sources?: WaveOption[];
+  // The ones common to all waves.
+  source_shares?: SourceShares;
+  // Whether this key may change what is shared by everyone.
+  editable?: boolean;
 };
+
+export type WaveOption = { id: string; title: string };
+
+// Percents by source, a hundred in all.
+export type SourceShares = Record<string, number>;
+
+export type PickSettingValue = number | SourceShares;
+
+// How the service picks tracks, for all waves and listeners.
+export type PickSetting = { id: string; title: string; hint: string } & (
+  | {
+      type: "number" | "percent";
+      value: number;
+      min: number;
+      max: number;
+      step: number;
+    }
+  | { type: "shares"; value: SourceShares; options: WaveOption[] }
+);
+
+export type PickSettings = { settings: PickSetting[]; editable: boolean };

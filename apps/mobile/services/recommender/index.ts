@@ -4,6 +4,8 @@ import type {
   CatalogKind,
   CatalogResult,
   MyWaveState,
+  PickSettings,
+  PickSettingValue,
   Portion,
   PortionOrdered,
   RecommenderConfig,
@@ -12,8 +14,8 @@ import type {
   SingleDownload,
   SingleDownloads,
   WaveCatalog,
+  WaveChanges,
   WaveInfo,
-  WaveLevel,
   WaveOrder,
 } from "@/services/recommender/types";
 import { useRecommenderBase } from "@/stores/recommender";
@@ -124,10 +126,10 @@ export const fetchMyWave = () =>
 export const fetchWaves = () =>
   recommenderRequest<WaveCatalog>("/waves", { notFoundIsExpected: true });
 
-export const saveWaveLevel = (kind: string, level: WaveLevel) =>
+export const saveWave = (kind: string, changes: WaveChanges) =>
   recommenderRequest<WaveInfo>(`/waves/${encodeURIComponent(kind)}`, {
     method: "PUT",
-    data: { level },
+    data: changes,
     endpoint: "/waves/:kind",
     notFoundIsExpected: true,
   });
@@ -149,6 +151,16 @@ export const orderDownload = (artist: string, title: string) =>
   recommenderRequest<{ item: SingleDownload; started: boolean }>("/downloads", {
     method: "POST",
     data: { artist, title },
+  });
+
+// The two below came with service 0.0.38.
+export const fetchSettings = () =>
+  recommenderRequest<PickSettings>("/settings", { notFoundIsExpected: true });
+
+export const changeSettings = (values: Record<string, PickSettingValue>) =>
+  recommenderRequest<PickSettings>("/settings", {
+    method: "PATCH",
+    data: values,
   });
 
 let keepsWaves = false;
